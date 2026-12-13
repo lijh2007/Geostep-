@@ -75,7 +75,7 @@
         <!-- 控制面状态回执 provider（模块 system_server 写，本 App 读；uid 校验） -->
         <provider
             android:name=".status.StatusProvider"
-            android:authorities="com.geostep.app.status"
+            android:authorities="${applicationId}.status"
             android:exported="true" />
         <provider
             android:name="androidx.core.content.FileProvider"

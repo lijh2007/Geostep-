@@ -33,7 +33,7 @@ object ControlPlane {
     const val PROVIDER = "geostep"
 
     /** 控制包 App 的包名（模块侧调用者校验用）。 */
-    const val APP_PACKAGE = "com.geostep.app"
+    const val APP_PACKAGE = "com.geostep.pro"
 
     /** 命令名。 */
     const val CMD_SET = "SET"
@@ -85,7 +85,7 @@ object ControlPlane {
     // ---- 状态回执 provider（App 实现，模块写入）----
 
     /** provider authority。App 侧实现为 exported + uid 校验（写=system，读=自身）。 */
-    const val STATUS_AUTHORITY = "com.geostep.app.status"
+    const val STATUS_AUTHORITY = "com.geostep.pro.status"
 
     val STATUS_URI: String = "content://$STATUS_AUTHORITY"
 

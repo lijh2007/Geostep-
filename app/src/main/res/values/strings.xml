@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Geostep</string>
+    <string name="app_name">Geostep Pro</string>
     <string name="sim_notification_channel">模拟状态</string>
     <string name="sim_notification_title">正在模拟位置</string>
     <string name="sim_notification_stop">停止</string>
