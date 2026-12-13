@@ -29,6 +29,12 @@ class SimController(
         val paused: Boolean = false,
         val routeDistanceM: Double = 0.0,
         val routePoints: List<LatLng> = emptyList(),
+        val targetSpeedMps: Double = 0.0,
+        val measuredSpeedMps: Double = 0.0,
+        val averageSpeedMps: Double = 0.0,
+        val sessionMovedMeters: Double = 0.0,
+        val sessionMovingSeconds: Double = 0.0,
+        val effectiveCadenceSpm: Int = 0,
     )
     private val _ui = MutableStateFlow(SimUiState())
     val ui: StateFlow<SimUiState> = _ui
@@ -46,6 +52,10 @@ class SimController(
     private var joystickSpeed = 0.0
     private var jitterWalker: JitterWalker? = null
     private var jitterRadius = -1.0
+    private var prevEmittedPos: LatLng? = null
+    private var sessionMovedMeters = 0.0
+    private var sessionMovingSeconds = 0.0
+    private var smoothedMeasuredMps = 0.0
     private var tickJob: Job? = null
 
     init {
@@ -53,6 +63,9 @@ class SimController(
             session.state.collect { state ->
                 _ui.update { it.copy(engineState = state,
                     currentSpeedMps = if (state == EngineState.Idle) 0.0 else it.currentSpeedMps,
+                    measuredSpeedMps = if (state == EngineState.Idle) 0.0 else it.measuredSpeedMps,
+                    targetSpeedMps = if (state == EngineState.Idle) 0.0 else it.targetSpeedMps,
+                    effectiveCadenceSpm = if (state == EngineState.Idle) 0 else it.effectiveCadenceSpm,
                     paused = if (state == EngineState.Idle) false else it.paused,
                     joystickActive = if (state == EngineState.Idle) false else it.joystickActive) }
             }
@@ -87,9 +100,14 @@ class SimController(
         fixedPosition = pos
         routeSim = null
         joystickMover = null
+        resetTelemetry(pos)
         _ui.update { it.copy(mode = Mode.FIXED, currentPosition = pos, routeProgress = 0.0,
-            routeDistanceM = 0.0, routePoints = emptyList(), paused = false, currentSpeedMps = 0.0) }
-        start(buildConfig(pos, 0.0, 0f))
+            routeDistanceM = 0.0, routePoints = emptyList(), paused = false, currentSpeedMps = 0.0,
+            targetSpeedMps = 0.0, measuredSpeedMps = 0.0, averageSpeedMps = 0.0,
+            sessionMovedMeters = 0.0, sessionMovingSeconds = 0.0, effectiveCadenceSpm = 0) }
+        val nowNanos = clock.elapsedRealtimeNanos()
+        val nowMs = clock.currentTimeMillis()
+        start(buildConfig(pos, 0.0, 0f, nowNanos, nowMs))
     }
 
     suspend fun startRoute(points: List<LatLng>, mode: RouteMode, speedMps: Double,
@@ -102,18 +120,36 @@ class SimController(
         routeDetails = details.takeIf { it.size == points.size } ?: emptyList()
         routeDistances = DoubleArray(points.size)
         for (i in 1 until points.size) routeDistances[i] = routeDistances[i - 1] + points[i - 1].distanceTo(points[i])
-        routeSim = RouteSimulator(points, { progress ->
-            val index = segmentIndex(progress)
-            val recorded = routeDetails.getOrNull(index + 1)?.speedMps
-            val speed = recorded?.takeIf { it.isFinite() && it > 0 }?.coerceAtMost(100.0) ?: settings.routeSpeedMps
-            if (settings.sineSpeedCurve) SpeedCurves.sine(speed, (total * 0.15).coerceIn(5.0, 100.0), total)(progress)
-            else speed
+        val simulator = RouteSimulator(points, { progress ->
+            val speed = if (settings.useRecordedRouteSpeed) {
+                val index = segmentIndex(progress)
+                val recorded = routeDetails.getOrNull(index + 1)?.speedMps
+                recorded?.takeIf { it.isFinite() && it > 0 }?.coerceAtMost(100.0) ?: settings.routeSpeedMps
+            } else {
+                settings.routeSpeedMps
+            }
+            when (SpeedProfile.parse(settings.speedProfile)) {
+                SpeedProfile.CONSTANT -> speed
+                SpeedProfile.NATURAL -> SpeedCurves.naturalCruise(speed)(progress)
+                SpeedProfile.SINE -> SpeedCurves.sine(speed, (total * 0.15).coerceIn(5.0, 100.0), total)(progress)
+            }
         }, mode)
+        routeSim = simulator
         fixedPosition = null
         joystickMover = null
-        _ui.update { it.copy(mode = Mode.ROUTE, currentPosition = points.first(), routeProgress = 0.0,
-            routeDistanceM = total, routePoints = points, paused = false, currentSpeedMps = 0.0) }
-        start(buildConfig(points.first(), 0.0, 0f).copy(altitude = routeDetails.firstOrNull()?.altitude ?: settings.altitudeM))
+        val startPos = points.first()
+        val initialSpeed = simulator.currentSpeed()
+        val initialBearing = simulator.bearing()
+        resetTelemetry(startPos)
+        val initialCadence = StepCadence.effective(initialSpeed.toFloat(), settings.stepCadenceSpm)
+        _ui.update { it.copy(mode = Mode.ROUTE, currentPosition = startPos, routeProgress = 0.0,
+            routeDistanceM = total, routePoints = points, paused = false, currentSpeedMps = initialSpeed,
+            targetSpeedMps = settings.routeSpeedMps, measuredSpeedMps = initialSpeed, averageSpeedMps = 0.0,
+            sessionMovedMeters = 0.0, sessionMovingSeconds = 0.0, effectiveCadenceSpm = initialCadence) }
+        val nowNanos = clock.elapsedRealtimeNanos()
+        val nowMs = clock.currentTimeMillis()
+        start(buildConfig(startPos, initialSpeed, initialBearing, nowNanos, nowMs).copy(
+            altitude = routeDetails.firstOrNull()?.altitude ?: settings.altitudeM))
     }
 
     suspend fun startJoystick(origin: LatLng, speedMps: Double) = commands.withLock {
@@ -123,9 +159,14 @@ class SimController(
         joystickMover = JoystickMover(speedMps)
         routeSim = null
         fixedPosition = null
+        resetTelemetry(origin)
         _ui.update { it.copy(mode = Mode.JOYSTICK, currentPosition = origin, paused = false,
-            routeProgress = 0.0, routePoints = emptyList(), routeDistanceM = 0.0, currentSpeedMps = 0.0) }
-        start(buildConfig(origin, 0.0, 0f))
+            routeProgress = 0.0, routePoints = emptyList(), routeDistanceM = 0.0, currentSpeedMps = 0.0,
+            targetSpeedMps = speedMps, measuredSpeedMps = 0.0, averageSpeedMps = 0.0,
+            sessionMovedMeters = 0.0, sessionMovingSeconds = 0.0, effectiveCadenceSpm = 0) }
+        val nowNanos = clock.elapsedRealtimeNanos()
+        val nowMs = clock.currentTimeMillis()
+        start(buildConfig(origin, 0.0, 0f, nowNanos, nowMs))
     }
 
     private suspend fun start(cfg: SimConfig): SimulationSession.RequestOutcome {
@@ -138,9 +179,10 @@ class SimController(
     suspend fun pause() = commands.withLock {
         if (session.state.value !is EngineState.Running) return@withLock
         stopTick()
-        _ui.update { it.copy(paused = true, currentSpeedMps = 0.0, joystickActive = false) }
+        _ui.update { it.copy(paused = true, currentSpeedMps = 0.0, measuredSpeedMps = 0.0,
+            effectiveCadenceSpm = 0, joystickActive = false) }
         joystick = JoystickVector(0f, 0f)
-        tickOnce(0.0)
+        tickOnce(0.0, clock.elapsedRealtimeNanos(), clock.currentTimeMillis())
         onRunning()
     }
 
@@ -154,7 +196,7 @@ class SimController(
     suspend fun stop() = commands.withLock {
         stopTick()
         joystick = JoystickVector(0f, 0f)
-        _ui.update { it.copy(currentSpeedMps = 0.0, joystickActive = false) }
+        _ui.update { it.copy(currentSpeedMps = 0.0, measuredSpeedMps = 0.0, effectiveCadenceSpm = 0, joystickActive = false) }
         var result = session.requestStop()
         repeat(35) {
             if (result == SimulationSession.RequestOutcome.IN_PROGRESS) {
@@ -170,14 +212,21 @@ class SimController(
     @Synchronized fun onRunning() {
         if (tickJob?.isActive == true || session.state.value !is EngineState.Running) return
         tickJob = scope.launch {
-            var last = clock.elapsedRealtime()
+            var lastNanos = clock.elapsedRealtimeNanos()
+            var nextTickMs = clock.elapsedRealtime()
             while (isActive && session.state.value is EngineState.Running) {
-                delay(com.geostep.app.ui.Perf.tickIntervalMs(settings.simIntervalMs, settings.lowPowerMode))
-                val now = clock.elapsedRealtime()
-                val dt = (now - last) / 1000.0
-                last = now
-                if (dt > 0 && session.state.value is EngineState.Running) {
-                    try { tickOnce(dt) }
+                val intervalMs = com.geostep.app.ui.Perf.tickIntervalMs(settings.simIntervalMs, settings.lowPowerMode)
+                nextTickMs += intervalMs
+                val sleepMs = nextTickMs - clock.elapsedRealtime()
+                if (sleepMs > 0L) delay(sleepMs)
+                val nowMs = clock.currentTimeMillis()
+                val nowElMs = clock.elapsedRealtime()
+                if (nowElMs - nextTickMs > intervalMs * 2L) nextTickMs = nowElMs
+                val nowNanos = clock.elapsedRealtimeNanos()
+                val dt = (nowNanos - lastNanos) / 1_000_000_000.0
+                lastNanos = nowNanos
+                if (dt > 0.0 && session.state.value is EngineState.Running) {
+                    try { tickOnce(dt, nowNanos, nowMs) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (error: Exception) {
                         reportError("位置更新失败：${error.message}")
@@ -195,33 +244,93 @@ class SimController(
         job?.cancelAndJoin()
     }
 
-    private suspend fun tickOnce(dt: Double) {
+    private suspend fun tickOnce(dt: Double, nowNanos: Long, nowMs: Long) {
         val state = session.state.value as? EngineState.Running ?: return
         val ui = _ui.value
         val cfg = if (ui.paused) {
-            buildConfig(ui.currentPosition ?: state.cfg.position, 0.0, state.cfg.bearingDeg).copy(
+            buildConfig(ui.currentPosition ?: state.cfg.position, 0.0, state.cfg.bearingDeg, nowNanos, nowMs).copy(
                 altitude = if (ui.mode == Mode.ROUTE) routeAltitude(routeSim?.progress ?: 0.0) else settings.altitudeM)
         } else when (ui.mode) {
-            Mode.FIXED -> buildConfig(jitter(fixedPosition ?: return, dt), 0.0, state.cfg.bearingDeg)
+            Mode.FIXED -> {
+                val base = fixedPosition ?: return
+                val emitted = jitterMotionAware(base, prevEmittedPos, state.cfg.bearingDeg, 0.0, dt)
+                prevEmittedPos = emitted
+                buildConfig(emitted, 0.0, state.cfg.bearingDeg, nowNanos, nowMs)
+            }
             Mode.ROUTE -> {
                 val route = routeSim ?: return
-                val pos = route.advance(dt)
-                _ui.update { it.copy(routeProgress = (route.progress / route.totalDistance).coerceIn(0.0, 1.0)) }
-                buildConfig(jitter(pos, dt), route.currentSpeed(), route.bearing()).copy(altitude = routeAltitude(route.progress))
+                val step = route.advanceStep(dt)
+                val emitted = jitterMotionAware(step.position, prevEmittedPos, step.bearingDeg, step.averageSpeedMps, dt)
+                val stepDist = if (dt > 0.0) (prevEmittedPos?.distanceTo(emitted) ?: step.distanceMovedMeters) else 0.0
+                val instantMeasured = if (dt > 0.0 && !step.finished) stepDist / dt else 0.0
+                if (dt > 0.0 && !step.finished && stepDist > 0.0) {
+                    sessionMovedMeters += stepDist
+                    sessionMovingSeconds += dt
+                    smoothedMeasuredMps = if (smoothedMeasuredMps <= 0.0) instantMeasured
+                    else smoothedMeasuredMps * 0.6 + instantMeasured * 0.4
+                } else if (step.finished) {
+                    smoothedMeasuredMps = 0.0
+                }
+                prevEmittedPos = emitted
+                val reportSpeed = if (step.finished) 0.0 else if (settings.jitterEnabled) instantMeasured else step.averageSpeedMps
+                val avgSession = if (sessionMovingSeconds > 0.0) sessionMovedMeters / sessionMovingSeconds else 0.0
+                _ui.update {
+                    it.copy(
+                        routeProgress = (route.progress / route.totalDistance).coerceIn(0.0, 1.0),
+                        targetSpeedMps = if (step.finished) 0.0 else settings.routeSpeedMps,
+                        measuredSpeedMps = if (step.finished) 0.0 else smoothedMeasuredMps,
+                        averageSpeedMps = avgSession,
+                        sessionMovedMeters = sessionMovedMeters,
+                        sessionMovingSeconds = sessionMovingSeconds,
+                    )
+                }
+                buildConfig(emitted, reportSpeed, step.bearingDeg, nowNanos, nowMs).copy(
+                    altitude = routeAltitude(route.progress))
             }
             Mode.JOYSTICK -> {
+                val mover = joystickMover ?: return
                 if (joystickSpeed != settings.routeSpeedMps) {
                     joystickSpeed = settings.routeSpeedMps
-                    joystickMover = JoystickMover(joystickSpeed)
+                    mover.updateMaxSpeed(joystickSpeed)
                 }
-                val mover = joystickMover ?: return
-                val pos = mover.advance(ui.currentPosition ?: return, joystick, dt)
-                buildConfig(pos, mover.currentSpeed(), mover.currentBearing())
+                val basePos = mover.advance(ui.currentPosition ?: return, joystick, dt)
+                val stepSpeed = mover.lastStepSpeed()
+                val emitted = jitterMotionAware(basePos, prevEmittedPos, mover.currentBearing(), stepSpeed, dt)
+                val stepDist = if (dt > 0.0) (prevEmittedPos?.distanceTo(emitted) ?: (stepSpeed * dt)) else 0.0
+                val instantMeasured = if (dt > 0.0) stepDist / dt else 0.0
+                if (dt > 0.0 && stepDist > 0.0) {
+                    sessionMovedMeters += stepDist
+                    sessionMovingSeconds += dt
+                    smoothedMeasuredMps = if (smoothedMeasuredMps <= 0.0) instantMeasured
+                    else smoothedMeasuredMps * 0.6 + instantMeasured * 0.4
+                } else if (stepSpeed == 0.0) {
+                    smoothedMeasuredMps = 0.0
+                }
+                prevEmittedPos = emitted
+                val reportSpeed = if (settings.jitterEnabled) instantMeasured else stepSpeed
+                val avgSession = if (sessionMovingSeconds > 0.0) sessionMovedMeters / sessionMovingSeconds else 0.0
+                _ui.update {
+                    it.copy(
+                        targetSpeedMps = settings.routeSpeedMps,
+                        measuredSpeedMps = smoothedMeasuredMps,
+                        averageSpeedMps = avgSession,
+                        sessionMovedMeters = sessionMovedMeters,
+                        sessionMovingSeconds = sessionMovingSeconds,
+                    )
+                }
+                buildConfig(emitted, reportSpeed, mover.currentBearing(), nowNanos, nowMs)
             }
         }
         session.tick(cfg)
         if (session.state.value is EngineState.Running) {
-            _ui.update { it.copy(currentPosition = cfg.position, currentSpeedMps = cfg.speedMps.toDouble()) }
+            val effCadence = StepCadence.effective(cfg.speedMps, cfg.stepCadenceSpm)
+            _ui.update {
+                it.copy(
+                    currentPosition = cfg.position,
+                    currentSpeedMps = cfg.speedMps.toDouble(),
+                    effectiveCadenceSpm = effCadence,
+                )
+            }
         }
     }
 
@@ -239,13 +348,32 @@ class SimController(
         return a + (b - a) * t
     }
 
-    private fun jitter(base: LatLng, dt: Double): LatLng {
-        val radius = if (settings.jitterEnabled) settings.jitterMeters else 0.0
-        if (radius != jitterRadius) { jitterRadius = radius; jitterWalker = JitterWalker(radius) }
-        return jitterWalker?.let { it.apply(base, it.step(dt)) } ?: base
+    private fun resetTelemetry(origin: LatLng) {
+        prevEmittedPos = origin
+        sessionMovedMeters = 0.0
+        sessionMovingSeconds = 0.0
+        smoothedMeasuredMps = 0.0
     }
 
-    private fun buildConfig(pos: LatLng, speed: Double, bearing: Float) = SimConfig(
+    private fun jitterMotionAware(
+        base: LatLng,
+        previousEmitted: LatLng?,
+        bearingDeg: Float,
+        targetSpeedMps: Double,
+        dt: Double,
+    ): LatLng {
+        val radius = if (settings.jitterEnabled) settings.jitterMeters else 0.0
+        if (radius != jitterRadius) { jitterRadius = radius; jitterWalker = JitterWalker(radius) }
+        return jitterWalker?.applyMotionAware(base, previousEmitted, bearingDeg, targetSpeedMps, dt) ?: base
+    }
+
+    private fun buildConfig(
+        pos: LatLng,
+        speed: Double,
+        bearing: Float,
+        fixElapsedNanos: Long = 0L,
+        fixTimeMs: Long = 0L,
+    ) = SimConfig(
         position = pos, altitude = settings.altitudeM, speedMps = speed.toFloat(), bearingDeg = bearing,
         accuracyM = settings.gpsAccuracyM.toFloat(), satellites = settings.satellites,
         stepCadenceSpm = settings.stepCadenceSpm,
@@ -254,6 +382,9 @@ class SimController(
         jitterEnabled = settings.jitterEnabled, jitterMeters = settings.jitterMeters,
         networkProviderToo = settings.networkProviderToo,
         reportMock = !settings.compatibilityMode,
+        reportIntervalMs = com.geostep.app.ui.Perf.tickIntervalMs(settings.simIntervalMs, settings.lowPowerMode),
+        fixElapsedRealtimeNanos = fixElapsedNanos,
+        fixTimeMs = fixTimeMs,
     )
     fun recentLogs(): List<SimLogger.LogLine> = log.recent()
 }

@@ -55,6 +55,7 @@ object ControlPlane {
     const val KEY_JITTER_ENABLED = "jitter_enabled"
     const val KEY_JITTER_METERS = "jitter_meters"
     const val KEY_REPORT_INTERVAL_MS = "report_interval_ms"
+    const val KEY_FIX_ELAPSED_MS = "fix_elapsed_ms"
     const val KEY_REPORT_MOCK = "report_mock"
 
     /** 步频（步/分）：0 = 按速度自动推算，>0 = 固定步频。 */

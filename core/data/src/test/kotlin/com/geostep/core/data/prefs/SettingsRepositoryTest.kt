@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import com.google.common.truth.Truth.assertThat
 import com.geostep.core.model.RootSuMode
+import com.geostep.core.model.SpeedProfile
+import com.geostep.core.model.SpeedUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -58,5 +60,23 @@ class SettingsRepositoryTest {
         val reopened = SettingsRepository(store).settings.first()
         assertThat(reopened.amapConsent).isFalse()
         assertThat(reopened.mapProvider).isEqualTo("osm")
+    }
+
+    @Test fun `speed unit, profile, GPX toggle, and onboarding persist`() = runTest {
+        val store = MemoryStore()
+        val repository = SettingsRepository(store)
+        repository.setSpeedUnit(SpeedUnit.PACE)
+        repository.setSpeedProfile(SpeedProfile.NATURAL)
+        repository.setUseRecordedRouteSpeed(true)
+        repository.setOnboardingCompleted(true)
+        val first = repository.settings.first()
+        assertThat(first.speedUnit).isEqualTo("pace")
+        assertThat(first.speedProfile).isEqualTo("natural")
+        assertThat(first.sineSpeedCurve).isFalse()
+        assertThat(first.useRecordedRouteSpeed).isTrue()
+        assertThat(first.onboardingCompleted).isTrue()
+
+        repository.setSpeedProfile(SpeedProfile.SINE)
+        assertThat(repository.settings.first().sineSpeedCurve).isTrue()
     }
 }

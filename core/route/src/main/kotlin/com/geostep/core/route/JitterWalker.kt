@@ -50,7 +50,57 @@ class JitterWalker(
         if (offset.x == 0.0 && offset.y == 0.0) return base
         val dLat = offset.y / 111_320.0
         val dLng = offset.x / (111_320.0 * cos(Math.toRadians(base.lat)).coerceAtLeast(1e-6))
-        return LatLng(base.lat + dLat, base.lng + dLng)
+        return LatLng(LatLng.normalizeLat(base.lat + dLat), LatLng.normalizeLng(base.lng + dLng))
+    }
+
+    /**
+     * 运动感知抖动：
+     * - 静止时限制单步跳变速率，防止产生虚假高速；
+     * - 移动时以横向（法向）微偏为主，并将相对上一帧的实际位移钳位在目标速度的 ±12% 内，
+     *   避免纵向倒退或单帧超速毛刺破坏测速精度。
+     */
+    fun applyMotionAware(
+        base: LatLng,
+        previousEmitted: LatLng?,
+        bearingDeg: Float,
+        targetSpeedMps: Double,
+        dtSeconds: Double,
+    ): LatLng {
+        if (radiusMeters <= 0.0) return base
+        val raw = step(dtSeconds)
+        if (targetSpeedMps <= 0.05 || !targetSpeedMps.isFinite()) {
+            val candidate = apply(base, raw)
+            if (previousEmitted == null || dtSeconds <= 0.0) return candidate
+            val maxStationaryStep = 0.3 * dtSeconds
+            val dist = previousEmitted.distanceTo(candidate)
+            if (dist <= maxStationaryStep || dist <= 1e-6) return candidate
+            val brg = previousEmitted.bearingTo(candidate).toDouble()
+            return previousEmitted.destination(brg, maxStationaryStep)
+        }
+
+        // 将东/北偏移旋转分解为沿航向(along)和垂直航向(cross)
+        val brgRad = Math.toRadians(bearingDeg.toDouble())
+        val sinB = sin(brgRad)
+        val cosB = cos(brgRad)
+        val along = (raw.x * sinB + raw.y * cosB) * 0.20
+        val maxCross = minOf(radiusMeters, maxOf(1.5, targetSpeedMps * 1.2))
+        val cross = (raw.x * cosB - raw.y * sinB).coerceIn(-maxCross, maxCross)
+
+        val east = along * sinB + cross * cosB
+        val north = along * cosB - cross * sinB
+        val candidate = apply(base, Offset(east, north))
+
+        if (previousEmitted == null || dtSeconds <= 0.0) return candidate
+        val expectedDist = targetSpeedMps * dtSeconds
+        val actualDist = previousEmitted.distanceTo(candidate)
+        val minStep = expectedDist * 0.88
+        val maxStep = expectedDist * 1.12
+        return when {
+            actualDist < 1e-6 -> previousEmitted.destination(bearingDeg.toDouble(), expectedDist)
+            actualDist < minStep -> previousEmitted.destination(previousEmitted.bearingTo(candidate).toDouble(), minStep)
+            actualDist > maxStep -> previousEmitted.destination(previousEmitted.bearingTo(candidate).toDouble(), maxStep)
+            else -> candidate
+        }
     }
 
     data class Offset(val x: Double, val y: Double)
@@ -65,16 +115,25 @@ class JitterWalker(
 
 /** 摇杆推进器：把归一化向量 + 速度换算成逐帧位移。松开后速度渐降。 */
 class JoystickMover(
-    private val speedMps: Double,
+    speedMps: Double,
     /** 松开后的减速时间常数（秒）；0 = 立即停。 */
     private val decaySeconds: Double = 0.5,
 ) {
+    @Volatile
+    private var maxSpeedMps: Double = speedMps
     private var currentSpeed = 0.0
     private var lastBearing = 0.0
+    private var lastStepAverageSpeed = 0.0
+
+    /** 在不重置当前运动状态的情况下更新摇杆最大速度。 */
+    fun updateMaxSpeed(newSpeedMps: Double) {
+        require(newSpeedMps.isFinite() && newSpeedMps >= 0.0) { "speed must be finite and >= 0" }
+        maxSpeedMps = newSpeedMps
+    }
 
     /**
      * 推进一帧。vector 非空时按其方位角全速（×幅值）移动；
-     * 空闲时速度按指数衰减。返回新位置。
+     * 空闲时速度按指数衰减（使用解析积分计算真实位移）。返回新位置。
      * dt 用实际经过时间（不设上限——Doze/后台恢复后的长间隔是真实位移）。
      */
     fun advance(from: LatLng, vector: com.geostep.core.model.JoystickVector, dtSeconds: Double): LatLng {
@@ -82,21 +141,27 @@ class JoystickMover(
         if (vector.isIdle) {
             if (decaySeconds <= 0.0 || currentSpeed == 0.0) {
                 currentSpeed = 0.0
+                lastStepAverageSpeed = 0.0
                 return from
             }
-            currentSpeed *= exp(-dt / decaySeconds)
-            if (currentSpeed < 0.05) {
-                currentSpeed = 0.0
-                return from
-            }
-            return from.destination(lastBearing, currentSpeed * dt)
+            val prevSpeed = currentSpeed
+            val decayFactor = exp(-dt / decaySeconds)
+            val nextSpeed = prevSpeed * decayFactor
+            val distance = prevSpeed * decaySeconds * (1.0 - decayFactor)
+            currentSpeed = if (nextSpeed < 0.05) 0.0 else nextSpeed
+            lastStepAverageSpeed = if (dt > 0.0) distance / dt else currentSpeed
+            return if (distance <= 0.0) from else from.destination(lastBearing, distance)
         }
         lastBearing = vector.toBearingDeg().toDouble()
-        currentSpeed = speedMps * vector.magnitude.toDouble()
+        currentSpeed = maxSpeedMps * vector.magnitude.toDouble()
+        lastStepAverageSpeed = currentSpeed
         return from.destination(lastBearing, currentSpeed * dt)
     }
 
     fun currentBearing(): Float = lastBearing.toFloat()
 
     fun currentSpeed(): Double = currentSpeed
+
+    /** 上一帧实际位移对应的平均速度（m/s）。 */
+    fun lastStepSpeed(): Double = lastStepAverageSpeed
 }

@@ -1,5 +1,7 @@
 package com.geostep.core.data.prefs
 
+import com.geostep.core.model.SpeedProfile
+import com.geostep.core.model.SpeedUnit
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -25,6 +27,9 @@ internal object SettingsJson {
             .put("altitudeM", value.altitudeM)
             .put("satellites", value.satellites)
             .put("sineSpeedCurve", value.sineSpeedCurve)
+            .put("speedUnit", value.speedUnit)
+            .put("speedProfile", value.speedProfile)
+            .put("useRecordedRouteSpeed", value.useRecordedRouteSpeed)
         return JSONObject().put("format", "geostep-settings").put("version", 1)
             .put("settings", payload).toString(2)
     }
@@ -72,6 +77,12 @@ internal object SettingsJson {
             altitudeM = number(payload, "altitudeM", -500.0..9000.0),
             satellites = integer(payload, "satellites", 0..64),
             sineSpeedCurve = boolean(payload, "sineSpeedCurve"),
+            speedUnit = SpeedUnit.parse(payload.optString("speedUnit", "")).id,
+            speedProfile = SpeedProfile.parse(
+                payload.optString("speedProfile", "").ifEmpty { null },
+                legacySine = false,
+            ).id,
+            useRecordedRouteSpeed = optionalBoolean(payload, "useRecordedRouteSpeed", false),
         )
     }
 
@@ -95,6 +106,9 @@ internal object SettingsJson {
     /** 新增键的兼容读法：缺失时用默认值，存在时仍按范围严格校验。 */
     private fun optionalInteger(json: JSONObject, key: String, range: IntRange, default: Int): Int =
         if (!json.has(key)) default else integer(json, key, range)
+
+    private fun optionalBoolean(json: JSONObject, key: String, default: Boolean): Boolean =
+        if (!json.has(key)) default else boolean(json, key)
 
     private fun string(json: JSONObject, key: String): String =
         json.opt(key) as? String ?: error("$key 必须为文本")

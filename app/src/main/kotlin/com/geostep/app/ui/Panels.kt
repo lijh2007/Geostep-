@@ -232,7 +232,11 @@ internal fun RoutePanel(vm: HomeViewModel, onEditMap: () -> Unit, onPreview: (Li
                         Text("起点  ${coordinates(draft.first())}", style = MaterialTheme.typography.bodySmall)
                         Text("终点  ${coordinates(draft.last())}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 5.dp))
                         Spacer(Modifier.height(12.dp))
-                        Text("${distanceLabel(distance)}   ·   预计 ${durationLabel(distance / settings.routeSpeedMps)}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "${distanceLabel(distance)} · 预计 ${formatDuration(distance / settings.routeSpeedMps.coerceAtLeast(0.1))}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                         Text(when { importedTrack -> "保留原始轨迹"; planned -> "已沿道路规划"; else -> "按途经点直线连接" }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
@@ -287,17 +291,36 @@ internal fun RoutePanel(vm: HomeViewModel, onEditMap: () -> Unit, onPreview: (Li
             }
         }
         item {
-            SectionLabel("移动方式")
+            val speedUnit = SpeedUnit.parse(settings.speedUnit)
+            val speedProfile = SpeedProfile.parse(settings.speedProfile)
+            SectionLabel("移动与速度")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RouteMode.entries.forEach { option -> FilterChip(selected = mode == option, onClick = { mode = option }, label = { Text(routeModeLabel(option)) }) }
             }
-            SettingSlider("移动速度", "%.1f km/h".format(settings.routeSpeedMps * 3.6), (settings.routeSpeedMps * 3.6).toFloat(), .5f..108f) { vm.setRouteSpeed(it / 3.6) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("步行" to 1.4, "骑行" to 4.2, "驾车" to 13.9).forEach { (label, speed) ->
-                    SuggestionChip(onClick = { vm.setRouteSpeed(speed) }, label = { Text(label) })
+            SettingSlider(
+                title = "目标速度",
+                display = formatSpeed(settings.routeSpeedMps, speedUnit),
+                value = settings.routeSpeedMps.toFloat(),
+                range = 0.1f..30f,
+                defaultValue = 1.4f,
+                unit = "m/s",
+                presets = listOf("步行 1.4" to 1.4f, "慢跑 2.8" to 2.8f, "骑行 4.2" to 4.2f, "驾车 13.9" to 13.9f),
+                onValue = { vm.setRouteSpeed(it.toDouble()) },
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SpeedProfile.entries.forEach { option ->
+                    FilterChip(
+                        selected = speedProfile == option,
+                        onClick = { vm.setSpeedProfile(option) },
+                        label = { Text(speedProfileLabel(option)) },
+                    )
                 }
             }
-            SwitchRow("平滑加减速", "起步与接近终点时逐渐调整速度", settings.sineSpeedCurve) { vm.setSineCurve(it) }
+            SwitchRow(
+                "优先使用 GPX 录制速度",
+                "关闭时始终严格按上方目标速度模拟；开启后读取 GPX 分段速度",
+                settings.useRecordedRouteSpeed,
+            ) { vm.setUseRecordedRouteSpeed(it) }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -352,9 +375,11 @@ internal fun RoutePanel(vm: HomeViewModel, onEditMap: () -> Unit, onPreview: (Li
 @Composable
 internal fun ParametersPanel(vm: HomeViewModel) {
     val settings by vm.settings.collectAsState()
-    val speedKmh = (settings.routeSpeedMps * 3.6).toFloat()
+    val speedUnit = SpeedUnit.parse(settings.speedUnit)
+    val speedProfile = SpeedProfile.parse(settings.speedProfile)
     val isDefault = kotlin.math.abs(settings.routeSpeedMps - 1.4) < 0.05 &&
-        settings.sineSpeedCurve &&
+        speedProfile == SpeedProfile.CONSTANT &&
+        !settings.useRecordedRouteSpeed &&
         kotlin.math.abs(settings.gpsAccuracyM - 3.0) < 0.1 &&
         kotlin.math.abs(settings.altitudeM - 0.0) < 0.5 &&
         settings.satellites == 12 &&
@@ -385,22 +410,68 @@ internal fun ParametersPanel(vm: HomeViewModel) {
             }
         }
 
+        Surface(
+            modifier = Modifier.liquidGlassChip(RoundedCornerShape(18.dp), veilAlpha = 0.92f),
+            shape = RoundedCornerShape(18.dp),
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Speed, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("速度与配速", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        SpeedUnit.MPS to "m/s",
+                        SpeedUnit.KMH to "km/h",
+                        SpeedUnit.PACE to "配速 /km",
+                    ).forEach { (unit, label) ->
+                        FilterChip(
+                            selected = speedUnit == unit,
+                            onClick = { vm.setSpeedUnit(unit) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                SettingSlider(
+                    title = "目标速度",
+                    display = formatSpeed(settings.routeSpeedMps, speedUnit),
+                    value = settings.routeSpeedMps.toFloat(),
+                    range = 0.1f..30f,
+                    defaultValue = 1.4f,
+                    unit = "m/s",
+                    presets = listOf("步行 1.4" to 1.4f, "慢跑 2.8" to 2.8f, "快跑 4.0" to 4.0f, "骑行 5.0" to 5.0f, "驾车 13.9" to 13.9f),
+                    onValue = { vm.setRouteSpeed(it.toDouble()) },
+                )
+                Text("速度曲线", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        SpeedProfile.CONSTANT to "精准匀速",
+                        SpeedProfile.NATURAL to "自然均速 ±5%",
+                        SpeedProfile.SINE to "缓启停",
+                    ).forEach { (profile, label) ->
+                        FilterChip(
+                            selected = speedProfile == profile,
+                            onClick = { vm.setSpeedProfile(profile) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                SwitchRow(
+                    "优先使用 GPX 录制速度",
+                    "默认关闭以保证目标速度绝对一致；开启后沿用 GPX 分段速度",
+                    settings.useRecordedRouteSpeed,
+                ) { vm.setUseRecordedRouteSpeed(it) }
+            }
+        }
+
         CollapsibleSection(
-            title = "移动与步频",
-            hint = "速度、平滑加减速、步频与自然浮动",
+            title = "步频与节拍",
+            hint = "步频、自然起伏与周期",
             icon = Icons.Default.DirectionsWalk,
         ) {
-            SettingSlider(
-                title = "移动速度",
-                display = "%.1f km/h".format(speedKmh),
-                value = speedKmh,
-                range = .5f..108f,
-                defaultValue = 5.04f,
-                unit = "km/h",
-                presets = listOf("步行 5" to 5.04f, "跑步 10" to 10f, "骑行 18" to 18f, "驾车 45" to 45f),
-                onValue = { vm.setRouteSpeed(it / 3.6) },
-            )
-            SwitchRow("平滑加减速", "路线起步和终点缓慢改变速度", settings.sineSpeedCurve) { vm.setSineCurve(it) }
             SettingSlider(
                 title = "模拟步频 (步/分)",
                 display = if (settings.stepCadenceSpm == SimConfig.STEP_CADENCE_AUTO) "自动"

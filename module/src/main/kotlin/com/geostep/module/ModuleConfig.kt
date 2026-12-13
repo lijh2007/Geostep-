@@ -26,6 +26,8 @@ class ModuleConfig private constructor(
     val stepCadenceVariabilityPercent: Int = StepCadence.DEFAULT_VARIABILITY_PERCENT,
     /** 步频浮动周期（秒）。 */
     val stepCadencePeriodSec: Int = StepCadence.DEFAULT_PERIOD_SEC,
+    /** 坐标基准时间锚点（elapsedRealtime 毫秒）；0 = 不进行跨帧外推。 */
+    val fixElapsedMs: Long = 0L,
 ) {
 
     fun with(
@@ -45,6 +47,7 @@ class ModuleConfig private constructor(
         stepCadenceSpm: Int = this.stepCadenceSpm,
         stepCadenceVariabilityPercent: Int = this.stepCadenceVariabilityPercent,
         stepCadencePeriodSec: Int = this.stepCadencePeriodSec,
+        fixElapsedMs: Long = this.fixElapsedMs,
     ): ModuleConfig = ModuleConfig(
         enabled = enabled,
         revision = revision,
@@ -62,6 +65,7 @@ class ModuleConfig private constructor(
         stepCadenceSpm = stepCadenceSpm,
         stepCadenceVariabilityPercent = stepCadenceVariabilityPercent,
         stepCadencePeriodSec = stepCadencePeriodSec,
+        fixElapsedMs = fixElapsedMs,
     )
 
     companion object {

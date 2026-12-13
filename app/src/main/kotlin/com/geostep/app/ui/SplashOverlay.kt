@@ -75,17 +75,22 @@ fun SplashOverlay(onFinished: () -> Unit) {
             ) {
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val radius = size.minDimension * 0.30f
-                // 外圈：定位环，随进度旋转并入
                 drawCircle(
-                    color = primary.copy(alpha = 0.16f),
-                    radius = radius * (0.75f + 0.55f * markProgress.value),
+                    color = primary.copy(alpha = 0.12f),
+                    radius = radius * (0.85f + 0.55f * markProgress.value),
                     center = center,
                 )
                 drawCircle(
-                    color = primary.copy(alpha = 0.55f),
+                    color = primary.copy(alpha = 0.45f),
                     radius = radius * 1.32f,
                     center = center,
-                    style = Stroke(width = 2f),
+                    style = Stroke(width = 3f),
+                )
+                drawCircle(
+                    color = primary.copy(alpha = 0.18f),
+                    radius = radius * 1.56f,
+                    center = center,
+                    style = Stroke(width = 1.5f),
                 )
                 // 内部步频脉冲：三条等距竖线，高度按呼吸节奏起伏
                 val beat = (0.55f + 0.45f * sin(markProgress.value * PI).toFloat()).coerceIn(0.35f, 1f)
@@ -126,10 +131,10 @@ fun SplashOverlay(onFinished: () -> Unit) {
             )
             Box(modifier = Modifier.height(6.dp))
             Text(
-                text = "定位 · 步频 · 轨迹",
+                text = "定位 · 精确速度 · 步频",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f * textProgress.value),
-                letterSpacing = 4.sp,
+                letterSpacing = 3.5.sp,
             )
         }
     }

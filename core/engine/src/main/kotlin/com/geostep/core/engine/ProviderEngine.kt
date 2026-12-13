@@ -278,8 +278,8 @@ class ProviderEngine(
     }
 
     private fun push(cfg: SimConfig) {
-        val nowNanos = clock.elapsedRealtimeNanos()
-        val nowMs = clock.currentTimeMillis()
+        val nowNanos = if (cfg.fixElapsedRealtimeNanos > 0L) cfg.fixElapsedRealtimeNanos else clock.elapsedRealtimeNanos()
+        val nowMs = if (cfg.fixTimeMs > 0L) cfg.fixTimeMs else clock.currentTimeMillis()
         for (p in providerList(cfg)) {
             val loc = Location(p).apply {
                 latitude = cfg.position.lat

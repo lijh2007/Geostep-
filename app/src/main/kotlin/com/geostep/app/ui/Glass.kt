@@ -19,24 +19,18 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
 /**
- * 仿 iOS 的「液态玻璃」外观。
- *
- * Android 上真正的背景模糊（backdrop blur）只能对 View 层用 RenderEffect 实现，
- * Compose 里做不到跨界模糊，所以这里用「高透白渐变 + 渐变描边 + 内高光 + 双层阴影」
- * 组合出玻璃质感：远看是半透明磨砂片，近看有边缘高光和厚度，且在深浅色下都成立。
+ * 克制的苹果极简磨砂玻璃外观。
+ * 保持高可读性与低过度绘制功耗，深色主题下呈现细腻石墨玻璃质感。
  */
-
-/** 玻璃底色：上亮下暗的白，按主题深浅自动升降透明度。 */
 private fun glassTint(isDark: Boolean, strength: Float): Brush {
-    val top = Color.White.copy(alpha = if (isDark) 0.16f * strength else 0.62f * strength)
-    val bottom = Color.White.copy(alpha = if (isDark) 0.06f * strength else 0.30f * strength)
+    val top = Color.White.copy(alpha = if (isDark) 0.08f * strength else 0.46f * strength)
+    val bottom = Color.White.copy(alpha = if (isDark) 0.02f * strength else 0.14f * strength)
     return Brush.verticalGradient(listOf(top, bottom))
 }
 
-/** 描边：左上亮、右下暗，模拟玻璃边缘的折射感。 */
 private fun glassStroke(isDark: Boolean, strength: Float): Brush {
-    val bright = Color.White.copy(alpha = if (isDark) 0.45f * strength else 0.95f * strength)
-    val dim = Color.White.copy(alpha = if (isDark) 0.12f * strength else 0.35f * strength)
+    val bright = if (isDark) Color.White.copy(alpha = 0.22f * strength) else Color.White.copy(alpha = 0.90f * strength)
+    val dim = if (isDark) Color.White.copy(alpha = 0.06f * strength) else Color(0xFFCBD5E1).copy(alpha = 0.45f * strength)
     return Brush.linearGradient(
         colors = listOf(bright, dim, dim, bright),
         start = Offset.Zero,
@@ -44,63 +38,66 @@ private fun glassStroke(isDark: Boolean, strength: Float): Brush {
     )
 }
 
-/** 玻璃主体：圆角、渐变底、描边、内高光、柔和外阴影。 */
 internal fun Modifier.liquidGlass(
-    shape: Shape = RoundedCornerShape(22.dp),
-    strength: Float = 0.4f,
-    shadowElevation: Float = 14f,
-    veilAlpha: Float = 0.92f,
+    shape: Shape = RoundedCornerShape(24.dp),
+    strength: Float = 0.35f,
+    shadowElevation: Float = 12f,
+    veilAlpha: Float = 0.93f,
 ): Modifier = composed {
     val dark = MaterialTheme.colorScheme.background.luminanceIsDark()
     val tint = glassTint(dark, strength)
     val stroke = glassStroke(dark, strength)
-    val veil = MaterialTheme.colorScheme.surface.copy(alpha = veilAlpha)
+    val veil = MaterialTheme.colorScheme.surface.copy(alpha = if (dark) 0.90f else veilAlpha)
     this
         .shadow(
             elevation = shadowElevation.dp,
             shape = shape,
             clip = false,
-            ambientColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.16f),
-            spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.16f),
+            ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.10f),
+            spotColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.10f),
         )
         .clip(shape)
         .background(veil)
         .background(tint)
-        .border(width = 1.dp, brush = stroke, shape = shape)
+        .border(width = 0.9.dp, brush = stroke, shape = shape)
         .drawWithContent {
             drawContent()
-            // 顶部 1dp 高光：玻璃的「厚度」来源
-            val highlight = Color.White.copy(alpha = if (dark) 0.22f else 0.55f)
+            val highlight = Color.White.copy(alpha = if (dark) 0.12f else 0.60f)
             drawLine(
                 color = highlight,
-                start = Offset(size.width * 0.12f, 1f),
-                end = Offset(size.width * 0.88f, 1f),
-                strokeWidth = 1.5f,
+                start = Offset(size.width * 0.14f, 1f),
+                end = Offset(size.width * 0.86f, 1f),
+                strokeWidth = 1.2f,
             )
         }
 }
 
-/** 轻量玻璃：用于小胶囊与按钮，避免大阴影糊在薄元素上。 */
 internal fun Modifier.liquidGlassChip(
     shape: Shape = RoundedCornerShape(50),
-    strength: Float = 0.36f,
-    veilAlpha: Float = 0.85f,
+    strength: Float = 0.30f,
+    veilAlpha: Float = 0.90f,
 ): Modifier = composed {
     val dark = MaterialTheme.colorScheme.background.luminanceIsDark()
     this
+        .shadow(
+            elevation = 4.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.06f),
+            spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.06f),
+        )
         .clip(shape)
-        .background(MaterialTheme.colorScheme.surface.copy(alpha = veilAlpha))
+        .background(MaterialTheme.colorScheme.surface.copy(alpha = if (dark) 0.88f else veilAlpha))
         .background(glassTint(dark, strength))
-        .border(1.dp, glassStroke(dark, strength), shape)
+        .border(0.8.dp, glassStroke(dark, strength), shape)
 }
 
-/** 真正的内容容器，省掉每次写 modifier 链。 */
 @Composable
 internal fun GlassPanel(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
-    strength: Float = 1f,
-    shadowElevation: Float = 14f,
+    shape: Shape = RoundedCornerShape(24.dp),
+    strength: Float = 0.35f,
+    shadowElevation: Float = 12f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier.liquidGlass(shape, strength, shadowElevation), content = content)

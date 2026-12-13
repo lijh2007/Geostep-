@@ -4,6 +4,7 @@ import android.location.Location
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import com.geostep.core.model.MotionExtrapolator
 
 /**
  * 假 Location 工厂。字段填法对齐 docs/08 §5 与 HLocation 的实测表（docs/03 §3）：
@@ -26,8 +27,15 @@ object FakeLocationFactory {
     /** 客户端模式（Root 注入 / LSPosed）没有 ModuleConfig，用进程内镜像直接造 Location。 */
     internal fun create(provider: String, state: ScopeState): Location {
         val loc = Location(provider)
-        loc.latitude = state.lat
-        loc.longitude = state.lng
+        val nowNanos = SystemClock.elapsedRealtimeNanos()
+        val nowElapsedMs = nowNanos / 1_000_000L
+        val deltaMs = if (state.elapsedMs > 0L) (nowElapsedMs - state.elapsedMs).coerceAtLeast(0L) else 0L
+        val (projLat, projLng) = MotionExtrapolator.projectLatLng(
+            state.lat, state.lng, state.speed.toDouble(), state.bearing, deltaMs,
+            MotionExtrapolator.DEFAULT_MAX_EXTRAPOLATE_MS,
+        )
+        loc.latitude = projLat
+        loc.longitude = projLng
         loc.altitude = state.altitude
         loc.accuracy = 5f
         loc.speed = state.speed
@@ -36,7 +44,7 @@ object FakeLocationFactory {
         loc.speedAccuracyMetersPerSecond = 0.5f
         loc.bearingAccuracyDegrees = 1.0f
         loc.time = System.currentTimeMillis()
-        loc.elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        loc.elapsedRealtimeNanos = nowNanos
         loc.setExtras(Bundle().apply { putInt("satellites", state.satellites) })
         markMock(loc, !state.hideMock)
         return loc
@@ -49,8 +57,15 @@ object FakeLocationFactory {
     }
 
     private fun fill(loc: Location, cfg: ModuleConfig) {
-        loc.latitude = cfg.lat
-        loc.longitude = cfg.lng
+        val nowNanos = SystemClock.elapsedRealtimeNanos()
+        val nowElapsedMs = nowNanos / 1_000_000L
+        val deltaMs = if (cfg.fixElapsedMs > 0L) (nowElapsedMs - cfg.fixElapsedMs).coerceAtLeast(0L) else 0L
+        val maxDeltaMs = (cfg.reportIntervalMs * 1.5).toLong().coerceIn(600L, MotionExtrapolator.DEFAULT_MAX_EXTRAPOLATE_MS)
+        val (projLat, projLng) = MotionExtrapolator.projectLatLng(
+            cfg.lat, cfg.lng, cfg.speedMps.toDouble(), cfg.bearingDeg, deltaMs, maxDeltaMs,
+        )
+        loc.latitude = projLat
+        loc.longitude = projLng
         loc.altitude = cfg.altitude
         loc.accuracy = cfg.accuracyM
         loc.speed = cfg.speedMps
@@ -59,7 +74,7 @@ object FakeLocationFactory {
         loc.speedAccuracyMetersPerSecond = 0.5f
         loc.bearingAccuracyDegrees = 1.0f
         loc.time = System.currentTimeMillis()
-        loc.elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        loc.elapsedRealtimeNanos = nowNanos
         loc.setExtras(Bundle().apply { putInt("satellites", cfg.satellites) })
         markMock(loc, cfg.reportMock)
     }

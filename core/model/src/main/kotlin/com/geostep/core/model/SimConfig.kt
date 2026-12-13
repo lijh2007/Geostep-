@@ -32,12 +32,21 @@ data class SimConfig(
     val stepCadenceVariabilityPercent: Int = DEFAULT_STEP_CADENCE_VARIABILITY,
     /** 浮动周期（秒）：一个起伏回合的时长。 */
     val stepCadencePeriodSec: Int = DEFAULT_STEP_CADENCE_PERIOD_SEC,
+    /** 模拟上报周期（毫秒），与模块推送线程同步。 */
+    val reportIntervalMs: Long = 1000L,
+    /** 坐标计算时的单调时间锚点（纳秒）；0 表示由引擎取当前时钟。 */
+    val fixElapsedRealtimeNanos: Long = 0L,
+    /** 坐标计算时的挂钟时间锚点（毫秒）；0 表示由引擎取当前时钟。 */
+    val fixTimeMs: Long = 0L,
 ) {
     init {
         require(accuracyM > 0f) { "accuracy must be > 0" }
         require(satellites in 0..64) { "satellites out of range: $satellites" }
         require(jitterMeters >= 0.0) { "jitterMeters must be >= 0" }
         require(speedMps >= 0f) { "speed must be >= 0" }
+        require(reportIntervalMs in 200L..5000L) { "reportIntervalMs out of range: $reportIntervalMs" }
+        require(fixElapsedRealtimeNanos >= 0L) { "fixElapsedRealtimeNanos must be >= 0" }
+        require(fixTimeMs >= 0L) { "fixTimeMs must be >= 0" }
         require(stepCadenceSpm in STEP_CADENCE_AUTO..MAX_STEP_CADENCE_SPM) {
             "stepCadenceSpm out of range: $stepCadenceSpm"
         }

@@ -80,6 +80,8 @@ private fun MapHome(vm: HomeViewModel) {
     var routeEditing by rememberSaveable { mutableStateOf(false) }
     var follow by rememberSaveable { mutableStateOf(true) }
     var pendingMapSelection by remember { mutableStateOf<LatLng?>(null) }
+    var standbyMode by rememberSaveable { mutableStateOf(SimController.Mode.FIXED) }
+    var hintDismissed by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val customAmapKey by com.geostep.app.geo.AmapKeyStore.customKeyFlow(context).collectAsState()
     val hasAmapKey = !customAmapKey.isNullOrBlank() || BuildConfig.AMAP_API_KEY.isNotBlank()
@@ -90,8 +92,9 @@ private fun MapHome(vm: HomeViewModel) {
     var retryCount by remember(map) { mutableIntStateOf(0) }
     val darkMap = MaterialTheme.colorScheme.background.luminance() < .5f
     val running = sim.engineState is EngineState.Running
-    val busy = sim.engineState is EngineState.Starting || sim.engineState is EngineState.Stopping
     val openCheck = rememberPermissionAction(vm)
+    val injectionChecks by vm.injectionChecks.collectAsState()
+    val verifyingInjection by vm.verifyingInjection.collectAsState()
 
     DisposableEffect(hostView, settings.screenKeepOn, running) {
         val lifecycle = (context as? LifecycleOwner)?.lifecycle
@@ -186,63 +189,27 @@ private fun MapHome(vm: HomeViewModel) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         key(map) { AndroidView(factory = { map.view }, modifier = Modifier.fillMaxSize()) }
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp)) {
-            Surface(
-                modifier = Modifier.liquidGlass(RoundedCornerShape(22.dp), shadowElevation = 12f),
-                shape = RoundedCornerShape(22.dp),
-                color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ) {
-                Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { panel = HomePanel.TOOLS }) { Icon(Icons.Default.Menu, "功能菜单") }
-                    Row(Modifier.weight(1f).fillMaxHeight().clickable { panel = HomePanel.SEARCH }, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("搜索地点、地标或地址", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { coordinatesOpen = true }) { Icon(Icons.Default.PinDrop, "输入坐标", tint = MaterialTheme.colorScheme.primary) }
-                    IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Default.Settings, "偏好设置", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                        modifier = Modifier.liquidGlassChip(CircleShape),
-                        shape = CircleShape,
-                        color = if (running) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f) else Color.Transparent,
-                    ) {
-                    Row(Modifier.clickable { diagnosticsOpen = true }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).background(if (running) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, CircleShape))
-                        Spacer(Modifier.width(7.dp))
-                        Text(if (running) "模拟运行中" else "已就绪", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        val engineLabel = when (settings.engineId) {
-                            "provider" -> "标准模式"
-                            "root" -> "Root 直连"
-                            else -> "LSPosed"
-                        }
-                        Text(" · $engineLabel", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (settings.compatibilityMode && settings.engineId != "provider") {
-                            Text(" · 无痕", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Surface(
-                        modifier = Modifier.liquidGlassChip(CircleShape),
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                    ) {
-                    Row(Modifier.clickable { mapOptionsOpen = true }.padding(horizontal = 11.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Layers, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(5.dp))
-                        Text(if (map.providerId == "amap") (if (settings.mapSatellite) "高德卫星" else "高德地图") else "开放地图", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+            val failedChecks = checks.filter { !it.ok && it.actionKey in listOf("PERMISSION", "DEV_OPTIONS", "NONE") }
+            TopSearchAndStatusBar(
+                running = running,
+                paused = sim.paused,
+                settings = settings,
+                mapProviderId = map.providerId,
+                failedCount = failedChecks.size,
+                onOpenTools = { panel = HomePanel.TOOLS },
+                onOpenSearch = { panel = HomePanel.SEARCH },
+                onOpenCoordinates = { coordinatesOpen = true },
+                onOpenSettings = { settingsOpen = true },
+                onOpenDiagnostics = { diagnosticsOpen = true },
+                onOpenMapOptions = { mapOptionsOpen = true },
+            )
+            if (settings.onboardingCompleted && !hintDismissed && !running && selected == null && !routeEditing) {
+                Spacer(Modifier.height(8.dp))
+                MapFirstHintPill(onDismiss = { hintDismissed = true })
             }
             if (running) {
-                val injection by vm.injectionChecks.collectAsState()
-                val verifying by vm.verifyingInjection.collectAsState()
                 Spacer(Modifier.height(8.dp))
-                VerificationBanner(injection, verifying) { vm.verifyInjection() }
+                VerificationBanner(injectionChecks, verifyingInjection) { vm.verifyInjection() }
             }
             if (slowMap || (!mapStatus.loading && mapStatus.firstFrameMs == null && mapStatus.detail != null)) {
                 Spacer(Modifier.height(10.dp))
@@ -272,147 +239,44 @@ private fun MapHome(vm: HomeViewModel) {
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = .85f), RoundedCornerShape(4.dp)).padding(3.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val failedChecks = checks.filter { !it.ok && it.actionKey in listOf("PERMISSION", "DEV_OPTIONS", "NONE") }
-            Surface(
-                modifier = Modifier.liquidGlass(RoundedCornerShape(20.dp), shadowElevation = 16f),
-                shape = RoundedCornerShape(20.dp),
-                color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    if (!running && failedChecks.isNotEmpty()) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .tapFeedback(scaleDown = 0.99f) { diagnosticsOpen = true }
-                                .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f))
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Default.Info, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                            Text(
-                                "还差 ${failedChecks.size} 项就能开始：${failedChecks.first().name}",
-                                Modifier.weight(1f).padding(horizontal = 8.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Icon(Icons.Default.ChevronRight, "查看设置", Modifier.size(16.dp))
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.Top) {
-                        Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                            Icon(if (running && sim.mode == SimController.Mode.ROUTE) Icons.Default.Route else Icons.Default.LocationOn,
-                                null, Modifier.padding(11.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                        }
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(when {
-                                running && sim.paused -> "已暂停移动"
-                                running && sim.mode == SimController.Mode.ROUTE -> "路线模拟中"
-                                running && sim.mode == SimController.Mode.JOYSTICK -> "摇杆控制中"
-                                running -> "定点模拟中"
-                                sim.engineState is EngineState.Starting -> "正在启动…"
-                                sim.engineState is EngineState.Stopping -> "正在恢复真实定位…"
-                                else -> selectedName ?: if (selected == null) "选择你的目的地" else "已选位置"
-                            }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text((if (running) sim.currentPosition else selected)?.let(::coordinates) ?: "轻触地图选点，或搜索目的地",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
-                            if (selected != null || running) {
-                                Row(
-                                    Modifier.padding(top = 6.dp).clickable { panel = HomePanel.PARAMS },
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val cadenceLabel = when {
-                                        settings.engineId == "provider" -> "步频需 Hook/Root"
-                                        settings.stepCadenceSpm == 0 -> "步频 自动"
-                                        else -> "步频 ${settings.stepCadenceSpm}"
-                                    }
-                                    Text(
-                                        "卫星 ${settings.satellites} · 精度 %.0fm · %s".format(settings.gpsAccuracyM, cadenceLabel) +
-                                            if (settings.jitterEnabled) " · 浮动 %.1fm".format(settings.jitterMeters) else "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                        IconButton(onClick = { favoriteOpen = true }, enabled = selected != null || sim.currentPosition != null, modifier = Modifier.size(38.dp)) {
-                            Icon(Icons.Default.StarBorder, "收藏当前位置", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Box {
-                            IconButton(onClick = { positionMenuOpen = true }, enabled = selected != null || (running && sim.currentPosition != null), modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Default.MoreVert, "位置操作", Modifier.size(20.dp))
-                            }
-                            DropdownMenu(expanded = positionMenuOpen, onDismissRequest = { positionMenuOpen = false }) {
-                                val position = if (running) sim.currentPosition else selected
-                                DropdownMenuItem(text = { Text("复制位置") }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = {
-                                    positionMenuOpen = false; position?.let { copyPosition(context, selectedName, it); vm.postMessage("位置已复制") }
-                                })
-                                DropdownMenuItem(text = { Text("分享位置") }, leadingIcon = { Icon(Icons.Default.Share, null) }, onClick = {
-                                    positionMenuOpen = false; position?.let { sharePosition(context, selectedName, it) }
-                                })
-                                DropdownMenuItem(text = { Text("编辑坐标") }, leadingIcon = { Icon(Icons.Default.EditLocationAlt, null) }, onClick = { positionMenuOpen = false; coordinatesOpen = true })
-                            }
-                        }
-                    }
-                    if (sim.engineState is EngineState.Failed) {
-                        Text(errorLabel(sim.engineState as EngineState.Failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 10.dp).clickable { diagnosticsOpen = true }, maxLines = 3)
-                    }
-                    if (running && sim.mode == SimController.Mode.ROUTE) {
-                        Spacer(Modifier.height(14.dp))
-                        LinearProgressIndicator(progress = { sim.routeProgress.toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp))
-                        Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${distanceLabel(sim.routeDistanceM * sim.routeProgress)} / ${distanceLabel(sim.routeDistanceM)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("%.1f km/h".format(sim.currentSpeedMps * 3.6), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (running) {
-                            if (sim.mode != SimController.Mode.FIXED) {
-                                OutlinedButton(onClick = { if (sim.paused) vm.resumeSim() else vm.pauseSim() }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                    Icon(if (sim.paused) Icons.Default.PlayArrow else Icons.Default.Pause, null, Modifier.size(19.dp))
-                                    Spacer(Modifier.width(5.dp)); Text(if (sim.paused) "继续" else "暂停")
-                                }
-                            }
-                            Button(onClick = { vm.stopSim(context) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Icon(Icons.Default.Stop, null, Modifier.size(19.dp)); Spacer(Modifier.width(5.dp)); Text("停止模拟")
-                            }
-                        } else if (sim.engineState is EngineState.Failed) {
-                            Button(onClick = { vm.stopSim(context) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Icon(Icons.Default.Stop, null, Modifier.size(19.dp)); Spacer(Modifier.width(5.dp)); Text("停止并恢复定位")
-                            }
-                            OutlinedButton(onClick = { diagnosticsOpen = true }, modifier = Modifier.height(48.dp), contentPadding = PaddingValues(horizontal = 13.dp)) {
-                                Icon(Icons.Default.HealthAndSafety, "查看诊断", Modifier.size(22.dp))
-                            }
-                        } else {
-                            Button(onClick = { vm.startFixed(context) }, enabled = selected != null && !busy, modifier = Modifier.weight(1f).height(48.dp)) {
-                                if (busy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp) else Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp)); Text(if (busy) "处理中…" else "开始模拟")
-                            }
-                            OutlinedButton(onClick = {
-                                val overlay = checks.firstOrNull { it.actionKey == "OVERLAY" && !it.ok }
-                                if (overlay != null) openCheck(overlay) else vm.startJoystick(context)
-                            }, enabled = selected != null && !busy, modifier = Modifier.height(48.dp), contentPadding = PaddingValues(horizontal = 13.dp)) {
-                                Icon(Icons.Default.Gamepad, "开启悬浮摇杆", Modifier.size(22.dp))
-                            }
-                        }
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 9.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HomeShortcut("路线", Icons.Default.Route, Modifier.weight(1f)) { panel = HomePanel.ROUTE }
-                HomeShortcut("收藏", Icons.Default.BookmarkBorder, Modifier.weight(1f)) { panel = HomePanel.FAVORITES }
-                HomeShortcut("历史", Icons.Default.History, Modifier.weight(1f)) { panel = HomePanel.HISTORY }
-                HomeShortcut("参数", Icons.Default.Tune, Modifier.weight(1f)) { panel = HomePanel.PARAMS }
-            }
+            TelemetryControlCard(
+                sim = sim,
+                settings = settings,
+                selected = selected,
+                selectedName = selectedName,
+                failedChecks = failedChecks,
+                injectionChecks = injectionChecks,
+                verifyingInjection = verifyingInjection,
+                standbyMode = standbyMode,
+                routeDraftCount = draft.size,
+                onSelectStandbyMode = { standbyMode = it },
+                onCycleSpeedUnit = { vm.cycleSpeedUnit() },
+                onNudgeSpeed = { delta -> vm.nudgeRouteSpeed(delta) },
+                onVerifyInjection = { vm.verifyInjection() },
+                onOpenDiagnostics = { diagnosticsOpen = true },
+                onOpenParams = { panel = HomePanel.PARAMS },
+                onOpenRoute = { panel = HomePanel.ROUTE },
+                onOpenFavorite = { favoriteOpen = true },
+                onOpenCoordinates = { coordinatesOpen = true },
+                onStartFixed = { vm.startFixed(context) },
+                onStartJoystick = {
+                    val overlay = checks.firstOrNull { it.actionKey == "OVERLAY" && !it.ok }
+                    if (overlay != null) openCheck(overlay) else vm.startJoystick(context)
+                },
+                onPauseResume = { if (sim.paused) vm.resumeSim() else vm.pauseSim() },
+                onStop = { vm.stopSim(context) },
+                onCopyMessage = { vm.postMessage(it) },
+            )
+            BottomNavigationDock { panel = it }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 275.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 295.dp))
+        if (!settings.onboardingCompleted) {
+            OnboardingOverlay(
+                vm = vm,
+                onActionCheck = openCheck,
+                onFinish = { vm.completeOnboarding() },
+            )
+        }
     }
     if (panel != null) {
         val current = panel!!
@@ -480,24 +344,11 @@ private fun MapButton(icon: ImageVector, label: String, onClick: () -> Unit) {
             modifier = Modifier.liquidGlassChip(RoundedCornerShape(14.dp)),
             shape = RoundedCornerShape(14.dp),
             color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
         Box(
             Modifier.size(44.dp).tapFeedback(scaleDown = 0.9f, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, label, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface) }
-    }
-}
-
-@Composable
-private fun HomeShortcut(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Surface(
-        modifier = modifier.liquidGlassChip(RoundedCornerShape(13.dp)),
-        shape = RoundedCornerShape(13.dp),
-        color = Color.Transparent,
-    ) {
-        Row(Modifier.tapFeedback(scaleDown = 0.94f, onClick = onClick).padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(5.dp)); Text(label, style = MaterialTheme.typography.labelMedium)
-        }
     }
 }

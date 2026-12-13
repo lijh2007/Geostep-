@@ -11,7 +11,8 @@ class SettingsJsonTest {
         val original = AppSettings(engineId = "xposed", simIntervalMs = 250, gpsAccuracyM = 4.2,
             jitterEnabled = true, jitterMeters = 12.5, routeSpeedMps = 7.0, stepCadenceSpm = 120,
             historyLimit = 420, screenKeepOn = true, theme = "dark", language = "zh-CN",
-            networkProviderToo = true, altitudeM = 8848.0, satellites = 32, sineSpeedCurve = false)
+            networkProviderToo = true, altitudeM = 8848.0, satellites = 32, sineSpeedCurve = false,
+            speedUnit = "pace", speedProfile = "natural", useRecordedRouteSpeed = true)
         val encoded = SettingsJson.encode(original)
         assertFalse(encoded.contains("engineId"))
         assertEquals(original.copy(engineId = "provider"), SettingsJson.decode(encoded))

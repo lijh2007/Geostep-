@@ -61,10 +61,19 @@ object CommandDispatcher {
         }
         val beginningSession = enabled && !ModuleConfig.snapshot().enabled
         val hasPosition = b.containsKey(ControlPlane.KEY_LAT) && b.containsKey(ControlPlane.KEY_LNG)
+        val moduleNowMs = android.os.SystemClock.elapsedRealtime()
+        val rawFixMs = if (b.containsKey(ControlPlane.KEY_FIX_ELAPSED_MS)) {
+            b.getLong(ControlPlane.KEY_FIX_ELAPSED_MS, 0L)
+        } else 0L
+        val fixElapsedMs = if (rawFixMs > 0L && (moduleNowMs - rawFixMs) in -2_000L..5_000L) {
+            rawFixMs
+        } else {
+            moduleNowMs
+        }
 
         // 关键修复（docs/06 §3.3）：停止前不推 true；这里只按命令语义翻转，
         // revision 单调防乱序（旧命令迟到不覆盖新状态）
-        val applied = ModuleConfig.apply(rev) { old ->
+        val applied = ModuleConfig.apply(rev, nowMs = moduleNowMs) { old ->
             old.with(
                 revision = rev,
                 enabled = enabled,
@@ -82,6 +91,7 @@ object CommandDispatcher {
                 stepCadenceSpm = if (b.containsKey(ControlPlane.KEY_STEP_CADENCE)) b.getInt(ControlPlane.KEY_STEP_CADENCE) else old.stepCadenceSpm,
                 stepCadenceVariabilityPercent = if (b.containsKey(ControlPlane.KEY_STEP_CADENCE_VARIABILITY)) b.getInt(ControlPlane.KEY_STEP_CADENCE_VARIABILITY) else old.stepCadenceVariabilityPercent,
                 stepCadencePeriodSec = if (b.containsKey(ControlPlane.KEY_STEP_CADENCE_PERIOD)) b.getInt(ControlPlane.KEY_STEP_CADENCE_PERIOD) else old.stepCadencePeriodSec,
+                fixElapsedMs = if (hasPosition) fixElapsedMs else old.fixElapsedMs,
             )
         }
         val accepted = applied.revision == rev

@@ -112,6 +112,26 @@ class RouteSimulatorTest {
         sim.advance(100.0)
         assertThat(seen).isAtLeast(0.0)
     }
+
+    @Test
+    fun `advanceStep RK2 midpoint integration matches target average speed on natural curve`() {
+        val longEnd = start.destination(0.0, 1800.0)
+        val targetMps = 3.0
+        val curve = SpeedCurves.naturalCruise(targetMps)
+        val sim = RouteSimulator(listOf(start, longEnd), curve, RouteMode.ONCE)
+        var totalMoved = 0.0
+        var totalTime = 0.0
+        while (!sim.finished && totalTime < 700.0) {
+            val step = sim.advanceStep(1.0)
+            totalMoved += step.distanceMovedMeters
+            if (!step.finished) totalTime += 1.0 else {
+                // 最后一步可能是半步到达终点，不计入整秒均速或按真实耗尽计算
+                break
+            }
+        }
+        val avg = totalMoved / (totalTime + 1.0)
+        assertThat(avg).isWithin(0.05).of(targetMps)
+    }
 }
 
 class SpeedCurvesTest {
@@ -212,6 +232,22 @@ class JitterWalkerTest {
         val moved = w.apply(base, JitterWalker.Offset(0.0, 111.32)) // 北移 111.32m ≈ 0.001°
         assertThat(moved.lat - base.lat).isWithin(1e-5).of(0.001)
     }
+
+    @Test
+    fun `applyMotionAware preserves target speed envelope without backward jumps`() {
+        val w = JitterWalker.deterministic(25.0, seed = 42L)
+        var prev = LatLng(39.9, 116.4)
+        var base = prev
+        val targetMps = 2.0
+        repeat(20) {
+            base = base.destination(90.0, targetMps * 1.0)
+            val emitted = w.applyMotionAware(base, prev, 90f, targetMps, 1.0)
+            val stepDist = prev.distanceTo(emitted)
+            assertThat(stepDist).isAtLeast(targetMps * 0.87)
+            assertThat(stepDist).isAtMost(targetMps * 1.13)
+            prev = emitted
+        }
+    }
 }
 
 class JoystickMoverTest {
@@ -255,5 +291,17 @@ class JoystickMoverTest {
         val m = JoystickMover(speedMps = 10.0)
         m.advance(LatLng(0.0, 0.0), com.geostep.core.model.JoystickVector(0f, -0.5f), 1.0)
         assertThat(m.currentSpeed()).isWithin(1e-6).of(5.0)
+    }
+
+    @Test
+    fun `updateMaxSpeed changes speed without resetting bearing or motion`() {
+        val m = JoystickMover(speedMps = 2.0)
+        var pos = LatLng(0.0, 0.0)
+        pos = m.advance(pos, com.geostep.core.model.JoystickVector(1f, 0f), 1.0)
+        assertThat(m.currentBearing()).isWithin(0.1f).of(90f)
+        m.updateMaxSpeed(6.0)
+        val next = m.advance(pos, com.geostep.core.model.JoystickVector(1f, 0f), 1.0)
+        assertThat(pos.distanceTo(next)).isWithin(0.1).of(6.0)
+        assertThat(m.lastStepSpeed()).isWithin(1e-6).of(6.0)
     }
 }

@@ -501,9 +501,23 @@ class HomeViewModel(
     }
     fun setNetworkProviderToo(too: Boolean) = work { settingsRepo.setNetworkProviderToo(too) }
     fun setSineCurve(on: Boolean) = work { settingsRepo.setSineCurve(on) }
+    fun setSpeedUnit(unit: SpeedUnit) = work { settingsRepo.setSpeedUnit(unit) }
+    fun cycleSpeedUnit() = work {
+        val next = nextSpeedUnit(SpeedUnit.parse(settings.value.speedUnit))
+        settingsRepo.setSpeedUnit(next)
+    }
+    fun setSpeedProfile(profile: SpeedProfile) = work { settingsRepo.setSpeedProfile(profile) }
+    fun setUseRecordedRouteSpeed(use: Boolean) = work { settingsRepo.setUseRecordedRouteSpeed(use) }
+    fun completeOnboarding() = work { settingsRepo.setOnboardingCompleted(true) }
+    fun reopenOnboarding() = work { settingsRepo.setOnboardingCompleted(false) }
+    fun nudgeRouteSpeed(deltaMps: Double) = work {
+        val next = ParameterLimits.routeSpeed(settings.value.routeSpeedMps + deltaMps)
+        settingsRepo.setRouteSpeed(next)
+    }
     fun resetParametersToDefault() = work("已恢复默认模拟参数") {
         settingsRepo.setRouteSpeed(1.4)
-        settingsRepo.setSineCurve(true)
+        settingsRepo.setSpeedProfile(SpeedProfile.CONSTANT)
+        settingsRepo.setUseRecordedRouteSpeed(false)
         settingsRepo.setAccuracy(3.0)
         settingsRepo.setAltitude(0.0)
         settingsRepo.setSatellites(12)

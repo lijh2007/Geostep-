@@ -127,4 +127,21 @@ class ModuleConfigTest {
         assertThat(ModuleConfig.snapshot().enabled).isFalse()
     }
 
+    @Test
+    fun `fixElapsedMs preserves time anchor across monotonic revisions`() {
+        val first = ModuleConfig.apply(1, nowMs = 1_000L) {
+            it.with(enabled = true, lat = 39.9, lng = 116.4, fixElapsedMs = 950L)
+        }
+        assertThat(first.fixElapsedMs).isEqualTo(950L)
+        val second = ModuleConfig.apply(2, nowMs = 2_000L) {
+            it.with(speedMps = 3.5f)
+        }
+        assertThat(second.fixElapsedMs).isEqualTo(950L)
+        assertThat(second.revision).isEqualTo(2L)
+        val stale = ModuleConfig.apply(1, nowMs = 3_000L) {
+            it.with(fixElapsedMs = 123L)
+        }
+        assertThat(stale.fixElapsedMs).isEqualTo(950L)
+    }
+
 }

@@ -279,7 +279,11 @@ class XposedEngine(
                         putInt(ControlPlane.KEY_STEP_CADENCE_PERIOD, cfg.stepCadencePeriodSec)
                         putBoolean(ControlPlane.KEY_JITTER_ENABLED, cfg.jitterEnabled)
                         putDouble(ControlPlane.KEY_JITTER_METERS, cfg.jitterMeters)
-                        putLong(ControlPlane.KEY_REPORT_INTERVAL_MS, 1000L)
+                        putLong(ControlPlane.KEY_REPORT_INTERVAL_MS, cfg.reportIntervalMs.coerceIn(200L, 5000L))
+                        putLong(
+                            ControlPlane.KEY_FIX_ELAPSED_MS,
+                            if (cfg.fixElapsedRealtimeNanos > 0L) cfg.fixElapsedRealtimeNanos / 1_000_000L else clock.elapsedRealtime(),
+                        )
                         putBoolean(ControlPlane.KEY_REPORT_MOCK, cfg.reportMock)
                     }
                 }

@@ -3,6 +3,8 @@ package com.geostep.app.ui
 import com.geostep.core.model.EngineState
 import com.geostep.core.model.LatLng
 import com.geostep.core.model.SimError
+import com.geostep.core.model.SpeedProfile
+import com.geostep.core.model.SpeedUnit
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
 
@@ -55,5 +57,19 @@ class LabelsTest {
         assertThat(withDetail).isEqualTo("绑定服务失败")
         val withoutDetail = errorLabel(EngineState.Failed(SimError.ENGINE_CRASH, retryable = false))
         assertThat(withoutDetail).contains("请查看诊断")
+    }
+
+    @Test
+    fun `速度与配速格式化及单位循环正确`() {
+        assertThat(formatSpeed(3.0, SpeedUnit.MPS)).isEqualTo("3.00 m/s")
+        assertThat(formatSpeed(3.0, SpeedUnit.KMH)).isEqualTo("10.8 km/h")
+        assertThat(formatSpeed(1000.0 / 333.0, SpeedUnit.PACE)).isEqualTo("5'33\" /km")
+        assertThat(formatSpeed(0.0, SpeedUnit.PACE)).isEqualTo("--'--\" /km")
+        assertThat(formatDuration(3665.0)).isEqualTo("1:01:05")
+        assertThat(formatDuration(92.0)).isEqualTo("01:32")
+        assertThat(nextSpeedUnit(SpeedUnit.MPS)).isEqualTo(SpeedUnit.KMH)
+        assertThat(nextSpeedUnit(SpeedUnit.KMH)).isEqualTo(SpeedUnit.PACE)
+        assertThat(nextSpeedUnit(SpeedUnit.PACE)).isEqualTo(SpeedUnit.MPS)
+        assertThat(speedProfileLabel(SpeedProfile.NATURAL)).isEqualTo("自然均速")
     }
 }

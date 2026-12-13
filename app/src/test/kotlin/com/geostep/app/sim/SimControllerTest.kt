@@ -106,9 +106,9 @@ class SimControllerTest {
         assertThat(first.distanceTo(controller.ui.value.currentPosition!!)).isWithin(0.1).of(10.0)
     }
 
-    @Test fun `GPX altitude and segment speed survive playback and pause`() = runTest {
+    @Test fun `GPX altitude and segment speed survive playback and pause when enabled`() = runTest {
         val sink = Sink(); val controller = controller(sink)
-        controller.updateSettings(AppSettings(sineSpeedCurve = false))
+        controller.updateSettings(AppSettings(sineSpeedCurve = false, useRecordedRouteSpeed = true))
         controller.startRoute(listOf(a, b), RouteMode.ONCE, 1.4, listOf(
             RoutePoint(seq = 0, lat = a.lat, lng = a.lng, altitude = 100.0),
             RoutePoint(seq = 1, lat = b.lat, lng = b.lng, altitude = 200.0, speedMps = 10.0),
@@ -119,5 +119,31 @@ class SimControllerTest {
         controller.pause(); runCurrent()
         assertThat(sink.snapshots.last().altitude).isWithin(0.1).of(101.0)
         assertThat(sink.snapshots.last().speedMps).isEqualTo(0f)
+    }
+
+    @Test fun `slider speed overrides GPX recorded speed by default and measures accurately`() = runTest {
+        val sink = Sink(); val controller = controller(sink)
+        controller.updateSettings(AppSettings(routeSpeedMps = 3.0))
+        controller.startRoute(listOf(a, b), RouteMode.ONCE, 3.0, listOf(
+            RoutePoint(seq = 0, lat = a.lat, lng = a.lng),
+            RoutePoint(seq = 1, lat = b.lat, lng = b.lng, speedMps = 12.0),
+        ))
+        runCurrent(); advanceTimeBy(5000); runCurrent()
+        assertThat(sink.snapshots.last().speedMps).isWithin(0.05f).of(3.0f)
+        assertThat(controller.ui.value.measuredSpeedMps).isWithin(0.1).of(3.0)
+        assertThat(controller.ui.value.sessionMovedMeters).isWithin(0.5).of(15.0)
+    }
+
+    @Test fun `joystick speed update keeps moving without zeroing out`() = runTest {
+        val sink = Sink(); val controller = controller(sink)
+        controller.updateSettings(AppSettings(routeSpeedMps = 2.0))
+        controller.startJoystick(a, 2.0)
+        runCurrent()
+        controller.setJoystick(JoystickVector(0f, -1f))
+        advanceTimeBy(1000); runCurrent()
+        assertThat(controller.ui.value.currentSpeedMps).isWithin(0.1).of(2.0)
+        controller.updateSettings(AppSettings(routeSpeedMps = 5.0))
+        advanceTimeBy(1000); runCurrent()
+        assertThat(controller.ui.value.currentSpeedMps).isWithin(0.1).of(5.0)
     }
 }

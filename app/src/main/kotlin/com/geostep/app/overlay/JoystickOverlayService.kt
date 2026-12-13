@@ -30,8 +30,12 @@ import com.geostep.app.MainActivity
 import com.geostep.app.R
 import com.geostep.app.sim.SimController
 import com.geostep.app.sim.SimulationService
+import com.geostep.app.ui.ParameterLimits
+import com.geostep.app.ui.formatSpeed
+import com.geostep.core.data.prefs.SettingsRepository
 import com.geostep.core.model.EngineState
 import com.geostep.core.model.JoystickVector
+import com.geostep.core.model.SpeedUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,8 +49,11 @@ import java.util.Locale
 /** Floating controls share the actual session state, including stops from the notification. */
 class JoystickOverlayService : Service() {
     private val controller: SimController by inject()
+    private val settingsRepo: SettingsRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val preferences by lazy { getSharedPreferences("floating_controls", MODE_PRIVATE) }
+    private var currentSpeedUnit = SpeedUnit.MPS
+    private var currentTargetMps = 1.4
     private var windowManager: WindowManager? = null
     private var panel: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
@@ -89,19 +96,26 @@ class JoystickOverlayService : Service() {
     private fun createPanel() {
         val manager = getSystemService(WindowManager::class.java)
         windowManager = manager
+        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val bgColor = if (night) Color.rgb(21, 30, 46) else Color.rgb(248, 250, 252)
+        val strokeColor = if (night) Color.rgb(43, 56, 80) else Color.rgb(226, 232, 240)
+        val textPrimary = if (night) Color.rgb(248, 250, 252) else Color.rgb(15, 23, 42)
+        val textSecondary = if (night) Color.rgb(148, 163, 184) else Color.rgb(100, 116, 139)
+        val accentColor = if (night) Color.rgb(56, 189, 248) else Color.rgb(0, 122, 255)
+        val stopColor = if (night) Color.rgb(248, 113, 113) else Color.rgb(239, 68, 68)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(6), dp(12), dp(12))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(247, 252, 250))
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.rgb(212, 229, 221))
+                setColor(bgColor)
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), strokeColor)
             }
-            elevation = dp(8).toFloat()
+            elevation = dp(10).toFloat()
         }
         panel = root
         val layout = WindowManager.LayoutParams(
-            dp(248), WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(256), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
@@ -113,38 +127,58 @@ class JoystickOverlayService : Service() {
         params = layout
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val handle = TextView(this).apply {
-            text = "↕  悬浮控制"
-            textSize = 14f
-            setTextColor(Color.rgb(19, 60, 45))
+            text = "↕  悬浮遥杆"
+            textSize = 13f
+            setTextColor(textPrimary)
             gravity = Gravity.CENTER_VERTICAL
             contentDescription = "拖动悬浮控制条"
             setOnTouchListener(DragHandle())
         }
-        header.addView(handle, LinearLayout.LayoutParams(0, dp(44), 1f))
+        header.addView(handle, LinearLayout.LayoutParams(0, dp(42), 1f))
         val close = TextView(this).apply {
             text = "×"
-            textSize = 26f
+            textSize = 24f
             gravity = Gravity.CENTER
             contentDescription = "关闭悬浮控制条，保持模拟"
-            setTextColor(Color.rgb(60, 85, 74))
+            setTextColor(textSecondary)
             setOnClickListener { stopSelf() }
         }
-        header.addView(close, LinearLayout.LayoutParams(dp(44), dp(44)))
+        header.addView(close, LinearLayout.LayoutParams(dp(42), dp(42)))
         root.addView(header)
         statusView = TextView(this).apply {
             text = "等待模拟启动…"
             textSize = 12f
-            setTextColor(Color.rgb(78, 102, 90))
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(textSecondary)
             gravity = Gravity.CENTER
             setPadding(0, dp(2), 0, dp(6))
         }.also { root.addView(it) }
+        val speedRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(4))
+        }
+        val slowBtn = actionButton("- 慢", accentColor) {
+            scope.launch {
+                val next = ParameterLimits.routeSpeed(currentTargetMps - 0.3)
+                runCatching { settingsRepo.setRouteSpeed(next) }
+            }
+        }
+        val fastBtn = actionButton("+ 快", accentColor) {
+            scope.launch {
+                val next = ParameterLimits.routeSpeed(currentTargetMps + 0.3)
+                runCatching { settingsRepo.setRouteSpeed(next) }
+            }
+        }
+        speedRow.addView(slowBtn, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) })
+        speedRow.addView(fastBtn, LinearLayout.LayoutParams(0, dp(34), 1f))
+        root.addView(speedRow)
         joystickView = JoystickView(this) { vector -> controller.setJoystick(vector) }.also {
-            root.addView(it, LinearLayout.LayoutParams(dp(144), dp(144)).apply {
+            root.addView(it, LinearLayout.LayoutParams(dp(140), dp(140)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
         }
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        pauseButton = actionButton("暂停", Color.rgb(0, 117, 100)) {
+        pauseButton = actionButton("暂停", accentColor) {
             scope.launch {
                 try {
                     if (controller.ui.value.paused) SimulationService.resume(this@JoystickOverlayService)
@@ -155,7 +189,7 @@ class JoystickOverlayService : Service() {
                 }
             }
         }
-        stopButton = actionButton("停止", Color.rgb(166, 47, 53)) {
+        stopButton = actionButton("停止", stopColor) {
             controller.setJoystick(JoystickVector(0f, 0f))
             scope.launch {
                 try {
@@ -186,6 +220,12 @@ class JoystickOverlayService : Service() {
     }
 
     private fun observeSession() {
+        scope.launch {
+            settingsRepo.settings.collect { prefs ->
+                currentSpeedUnit = SpeedUnit.parse(prefs.speedUnit)
+                currentTargetMps = prefs.routeSpeedMps
+            }
+        }
         scope.launch {
             controller.ui.collect { ui ->
                 val running = ui.engineState is EngineState.Running
@@ -222,7 +262,7 @@ class JoystickOverlayService : Service() {
                             SimController.Mode.JOYSTICK -> "摇杆"
                         }
                         if (ui.paused) "$mode · 已暂停"
-                        else "$mode · ${String.format(Locale.ROOT, "%.1f", ui.currentSpeedMps * 3.6)} km/h"
+                        else "$mode · ${formatSpeed(ui.measuredSpeedMps, currentSpeedUnit)}"
                     }
                     else -> "等待模拟启动…"
                 }

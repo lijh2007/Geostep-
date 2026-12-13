@@ -3,6 +3,7 @@ package com.geostep.core.route
 import com.geostep.core.model.LatLng
 import com.geostep.core.model.RouteMode
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * 沿折线按距离推进的路线模拟器。
@@ -73,23 +74,83 @@ class RouteSimulator(
     }
 
     /**
+     * 单步推进结果：包含推进后位置、本步真实平均速度、瞬时速度、方位角、本步移动距离与结束标记。
+     */
+    data class StepResult(
+        val position: LatLng,
+        val averageSpeedMps: Double,
+        val instantaneousSpeedMps: Double,
+        val bearingDeg: Float,
+        val distanceMovedMeters: Double,
+        val finished: Boolean,
+    )
+
+    /**
      * 推进一帧。返回推进后的位置。
      * dtSeconds 为距上一帧的实际秒数；speedProvider 以"正向进度"为参数取速度。
      */
-    fun advance(dtSeconds: Double): LatLng {
-        if (finished || totalDistance == 0.0) return position()
+    fun advance(dtSeconds: Double): LatLng = advanceStep(dtSeconds).position
+
+    /**
+     * 使用自适应子步 RK2（中点法）积分推进一帧，并返回本帧精确平均速度与位移。
+     */
+    fun advanceStep(dtSeconds: Double): StepResult {
+        if (finished || totalDistance == 0.0) {
+            return StepResult(position(), 0.0, 0.0, bearing(), 0.0, finished)
+        }
         require(dtSeconds.isFinite()) { "elapsed time must be finite" }
-        if (dtSeconds <= 0.0) return position()
+        if (dtSeconds <= 0.0) {
+            return StepResult(position(), 0.0, currentSpeed(), bearing(), 0.0, finished)
+        }
 
-        val speed = currentSpeed()
-        if (speed == 0.0) return position()
+        // 限制极长后台挂起时的子步数，防止 CPU 阻塞；超长循环由 consumeDistance 按周期取模。
+        val steps = if (dtSeconds > 200.0) 2000 else ceil(dtSeconds / 0.1).toInt().coerceIn(1, 2000)
+        val h = dtSeconds / steps
+        var movedTotal = 0.0
 
-        var remaining = speed * dtSeconds
-        require(remaining.isFinite()) { "distance must be finite" }
-        // Reduce whole cycles before consuming distance, including long background delays.
-        if (mode == RouteMode.LOOP) remaining %= totalDistance
-        if (mode == RouteMode.PING_PONG) remaining %= totalDistance * 2.0
-        // 逐段消费位移，处理跨段/回绕/反向
+        for (step in 0 until steps) {
+            if (finished) break
+            val v0 = currentSpeed()
+            if (v0 == 0.0) break
+            val midGuess = if (direction >= 0) {
+                (traveled + 0.5 * v0 * h).coerceIn(0.0, totalDistance)
+            } else {
+                (traveled - 0.5 * v0 * h).coerceIn(0.0, totalDistance)
+            }
+            val vMid = speedProvider(midGuess).let {
+                require(it.isFinite()) { "speed must be finite" }
+                it.coerceAtLeast(0.0)
+            }
+            val ds = vMid * h
+            require(ds.isFinite()) { "distance must be finite" }
+            movedTotal += consumeDistance(ds)
+        }
+
+        val avgSpeed = movedTotal / dtSeconds
+        return StepResult(
+            position = position(),
+            averageSpeedMps = avgSpeed,
+            instantaneousSpeedMps = currentSpeed(),
+            bearingDeg = bearing(),
+            distanceMovedMeters = movedTotal,
+            finished = finished,
+        )
+    }
+
+    private fun consumeDistance(distance: Double): Double {
+        if (distance <= 0.0 || finished || totalDistance == 0.0) return 0.0
+        var remaining = distance
+        var consumed = 0.0
+        // 先约简整圈周期，兼容长时间后台恢复后的大跨度 dt
+        if (mode == RouteMode.LOOP && remaining >= totalDistance) {
+            val cycles = kotlin.math.floor(remaining / totalDistance)
+            consumed += cycles * totalDistance
+            remaining -= cycles * totalDistance
+        } else if (mode == RouteMode.PING_PONG && remaining >= totalDistance * 2.0) {
+            val cycles = kotlin.math.floor(remaining / (totalDistance * 2.0))
+            consumed += cycles * totalDistance * 2.0
+            remaining -= cycles * totalDistance * 2.0
+        }
         var guard = 0
         while (remaining > 1e-9 && guard++ < 10_000) {
             val pos = traveled
@@ -98,9 +159,11 @@ class RouteSimulator(
                     val segLeft = totalDistance - pos
                     if (remaining < segLeft) {
                         traveled = pos + remaining
+                        consumed += remaining
                         remaining = 0.0
                     } else {
                         remaining -= segLeft
+                        consumed += segLeft
                         traveled = totalDistance
                         when (mode) {
                             RouteMode.ONCE -> {
@@ -118,9 +181,11 @@ class RouteSimulator(
                 else -> {
                     if (remaining < pos) {
                         traveled = pos - remaining
+                        consumed += remaining
                         remaining = 0.0
                     } else {
                         remaining -= pos
+                        consumed += pos
                         traveled = 0.0
                         when (mode) {
                             RouteMode.LOOP -> traveled = totalDistance
@@ -137,7 +202,7 @@ class RouteSimulator(
                 }
             }
         }
-        return position()
+        return consumed
     }
 
     /** 当前速度（m/s），供 SimConfig.speedMps 使用。 */

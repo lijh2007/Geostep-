@@ -119,7 +119,7 @@ object StatusWriter {
         if (cfg.enabled && publishedEnabled && cfg.reportMock == publishedMock &&
             cfg.stepCadenceSpm == publishedCadence &&
             cfg.stepCadenceVariabilityPercent == publishedVariability &&
-            cfg.stepCadencePeriodSec == publishedPeriod && now - lastPublishedAt in 0..199) return
+            cfg.stepCadencePeriodSec == publishedPeriod && now - lastPublishedAt in 0..79) return
         if (cfg.enabled && !publishedEnabled) sessionId = cfg.revision
         val identity = Binder.clearCallingIdentity()
         runCatching {
@@ -131,7 +131,7 @@ object StatusWriter {
                 .put("spd", cfg.speedMps.toDouble())
                 .put("sat", cfg.satellites)
                 .put("ts", System.currentTimeMillis())
-                .put("et", now)
+                .put("et", if (cfg.fixElapsedMs > 0L) cfg.fixElapsedMs else now)
                 .put("boot", android.provider.Settings.Global.getInt(ctx.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1))
                 .put("session", sessionId)
                 .put("alt", cfg.altitude)

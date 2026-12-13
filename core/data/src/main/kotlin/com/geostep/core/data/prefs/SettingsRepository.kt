@@ -4,6 +4,8 @@ import android.content.Context
 import com.geostep.core.model.RootSuPath
 import com.geostep.core.model.RootSuMode
 import com.geostep.core.model.SimConfig
+import com.geostep.core.model.SpeedProfile
+import com.geostep.core.model.SpeedUnit
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -62,6 +64,10 @@ data class AppSettings(
     val compatibilityMode: Boolean = false,
     val rootSuPath: String = "",
     val rootSuMode: RootSuMode = RootSuMode.AUTO,
+    val speedUnit: String = SpeedUnit.MPS.id,
+    val speedProfile: String = SpeedProfile.CONSTANT.id,
+    val useRecordedRouteSpeed: Boolean = false,
+    val onboardingCompleted: Boolean = false,
 ) {
     companion object {
         val ENGINE_IDS = listOf("provider", "xposed", "root")
@@ -98,6 +104,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val COMPATIBILITY = booleanPreferencesKey("compatibility_format")
         val ROOT_SU_PATH = stringPreferencesKey("root_su_path")
         val ROOT_SU_MODE = stringPreferencesKey("root_su_mode")
+        val SPEED_UNIT = stringPreferencesKey("speed_unit")
+        val SPEED_PROFILE = stringPreferencesKey("speed_profile")
+        val USE_RECORDED_ROUTE_SPEED = booleanPreferencesKey("use_recorded_route_speed")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 
     val settings: Flow<AppSettings> = store.data.map { p ->
@@ -128,6 +138,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             compatibilityMode = p[Keys.COMPATIBILITY] ?: false,
             rootSuPath = p[Keys.ROOT_SU_PATH] ?: "",
             rootSuMode = RootSuMode.parse(p[Keys.ROOT_SU_MODE]),
+            speedUnit = SpeedUnit.parse(p[Keys.SPEED_UNIT]).id,
+            speedProfile = SpeedProfile.parse(p[Keys.SPEED_PROFILE], legacySine = false).id,
+            useRecordedRouteSpeed = p[Keys.USE_RECORDED_ROUTE_SPEED] ?: false,
+            onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
         )
     }
 
@@ -224,7 +238,27 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         store.edit { it[Keys.CADENCE_PERIOD] = seconds }
     }
 
-    suspend fun setSineCurve(on: Boolean) = store.edit { it[Keys.SINE_CURVE] = on }
+    suspend fun setSineCurve(on: Boolean) = store.edit {
+        it[Keys.SINE_CURVE] = on
+        it[Keys.SPEED_PROFILE] = if (on) SpeedProfile.SINE.id else SpeedProfile.CONSTANT.id
+    }
+
+    suspend fun setSpeedUnit(unit: SpeedUnit) = store.edit {
+        it[Keys.SPEED_UNIT] = unit.id
+    }
+
+    suspend fun setSpeedProfile(profile: SpeedProfile) = store.edit {
+        it[Keys.SPEED_PROFILE] = profile.id
+        it[Keys.SINE_CURVE] = (profile == SpeedProfile.SINE)
+    }
+
+    suspend fun setUseRecordedRouteSpeed(use: Boolean) = store.edit {
+        it[Keys.USE_RECORDED_ROUTE_SPEED] = use
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) = store.edit {
+        it[Keys.ONBOARDING_COMPLETED] = completed
+    }
 
     suspend fun setMapProvider(id: String) {
         require(id in listOf("osm", "amap")) { "未知地图服务" }
@@ -268,6 +302,9 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             it[Keys.ALTITUDE] = value.altitudeM
             it[Keys.SATELLITES] = value.satellites
             it[Keys.SINE_CURVE] = value.sineSpeedCurve
+            it[Keys.SPEED_UNIT] = value.speedUnit
+            it[Keys.SPEED_PROFILE] = value.speedProfile
+            it[Keys.USE_RECORDED_ROUTE_SPEED] = value.useRecordedRouteSpeed
         }
     }
 

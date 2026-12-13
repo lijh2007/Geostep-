@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.geostep.app.ui.theme.LocalTelemetryPalette
 import com.geostep.core.model.CheckResult
 
 /**
@@ -31,13 +32,18 @@ import com.geostep.core.model.CheckResult
 @Composable
 internal fun VerificationBanner(checks: List<CheckResult>, verifying: Boolean, onVerify: () -> Unit) {
     val failed = checks.filter { !it.ok }
+    val palette = LocalTelemetryPalette.current
     Surface(
         modifier = Modifier.liquidGlassChip(RoundedCornerShape(14.dp)),
         shape = RoundedCornerShape(14.dp),
         color = when {
-            failed.isNotEmpty() -> MaterialTheme.colorScheme.errorContainer.copy(alpha = .55f)
-            checks.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .55f)
+            failed.isNotEmpty() -> palette.stopRedContainer.copy(alpha = .75f)
+            checks.isNotEmpty() -> palette.activeGreenContainer.copy(alpha = .65f)
             else -> Color.Transparent
+        },
+        contentColor = when {
+            failed.isNotEmpty() -> MaterialTheme.colorScheme.onErrorContainer
+            else -> MaterialTheme.colorScheme.onSurface
         },
     ) {
         Row(
@@ -53,13 +59,13 @@ internal fun VerificationBanner(checks: List<CheckResult>, verifying: Boolean, o
                 },
                 null,
                 Modifier.size(16.dp),
-                tint = if (failed.isNotEmpty()) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
+                tint = if (failed.isNotEmpty()) palette.stopRed else palette.activeGreen,
             )
             Text(
                 when {
                     verifying -> "正在回读校验注入…"
                     failed.isNotEmpty() -> "注入未生效：" + (failed.first().message ?: failed.first().name)
-                    checks.isNotEmpty() -> checks.firstOrNull { it.name.contains("步频") }?.message ?: "位置与步频注入已确认"
+                    checks.isNotEmpty() -> checks.firstOrNull { it.name.contains("步频") }?.message ?: "坐标、速度与步频已确认"
                     else -> "等待回读校验…"
                 },
                 Modifier.weight(1f).padding(start = 7.dp),
@@ -80,6 +86,7 @@ internal fun MapIssueBanner(onRetry: () -> Unit, onChooseMap: () -> Unit) {
         modifier = Modifier.liquidGlassChip(RoundedCornerShape(14.dp)),
         shape = RoundedCornerShape(14.dp),
         color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.WifiOff, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -113,7 +113,7 @@ object ListenerPusher {
                 val cfg = ModuleConfig.snapshot()
                 if (!cfg.enabled) break
                 try { pushOnce(cfg) } catch (t: Throwable) { ModuleLog.w("push cycle failed", t) }
-                Thread.sleep(cfg.reportIntervalMs.coerceIn(200L, 1000L))
+                Thread.sleep(cfg.reportIntervalMs.coerceIn(200L, 2000L))
             }
         } catch (_: InterruptedException) {
             // Stop wakes the thread immediately.

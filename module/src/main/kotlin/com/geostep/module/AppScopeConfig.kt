@@ -30,7 +30,7 @@ internal data class ScopeState(
 
 /** A persisted mirror is a lease, never an authority to keep injecting indefinitely. */
 internal object AppScopeConfig {
-    private const val CACHE_MS = 200L
+    private const val CACHE_MS = 100L
 
     /**
      * 注入有效期：比 App 侧的状态回读窗口（15 秒）宽松得多。

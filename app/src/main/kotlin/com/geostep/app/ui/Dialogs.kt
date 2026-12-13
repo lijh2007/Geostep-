@@ -254,6 +254,20 @@ fun SettingsDialog(vm: HomeViewModel, onDismiss: () -> Unit) {
                     ) { vm.setLowPowerMode(it) }
                     HorizontalDivider()
                     SettingSlider("历史记录上限", "${settings.historyLimit} 条", settings.historyLimit.toFloat(), 10f..1000f, defaultValue = 100f, unit = "条") { vm.setHistoryLimit(it.toInt()) }
+                    HorizontalDivider()
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            vm.reopenOnboarding()
+                            onDismiss()
+                        }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("重新查看新手引导", style = MaterialTheme.typography.bodyMedium)
+                            Text("回顾运行模式自检、选点与速度单位设置", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             SectionLabel("数据备份与恢复")
@@ -312,6 +326,7 @@ private fun EngineOption(
 @Composable
 fun DiagnosticsDialog(vm: HomeViewModel, onDismiss: () -> Unit) {
     val sim by vm.sim.collectAsState()
+    val settings by vm.settings.collectAsState()
     val checks by vm.checks.collectAsState()
     val message by vm.message.collectAsState()
     var logs by remember { mutableStateOf(vm.diagnostics()) }
@@ -345,6 +360,27 @@ fun DiagnosticsDialog(vm: HomeViewModel, onDismiss: () -> Unit) {
                         }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         sim.currentPosition?.let { Text("当前模拟坐标：${coordinates(it)}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall) }
                         (sim.engineState as? EngineState.Failed)?.let { Text(errorLabel(it), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+            if (sim.engineState is EngineState.Running) {
+                val unit = com.geostep.core.model.SpeedUnit.parse(settings.speedUnit)
+                Surface(
+                    modifier = Modifier.liquidGlassChip(RoundedCornerShape(16.dp), veilAlpha = 0.92f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("速度遥测对照", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("目标速度：${formatSpeed(sim.targetSpeedMps, unit)}", style = MaterialTheme.typography.bodySmall)
+                            Text("实测位移：${formatSpeed(sim.measuredSpeedMps, unit)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("会话均速：${formatSpeed(sim.averageSpeedMps, unit)}", style = MaterialTheme.typography.bodySmall)
+                            Text("刷新周期：${Perf.tickIntervalMs(settings.simIntervalMs, settings.lowPowerMode)} ms", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
