@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -88,6 +90,7 @@ import com.geostep.core.model.EngineState
 import androidx.compose.material.icons.filled.Terrain
 import com.geostep.core.model.LatLng
 import com.geostep.core.model.MotionPhase
+import com.geostep.core.model.MotionPreset
 import com.geostep.core.model.SpeedUnit
 
 /**
@@ -221,6 +224,7 @@ internal fun TopSearchAndStatusBar(
 /**
  * 底部运动遥测主控卡：运行态突出实测速度/配速/步频/距离，待机态提供清晰选点与模式启动。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TelemetryControlCard(
     sim: SimController.SimUiState,
@@ -237,6 +241,7 @@ internal fun TelemetryControlCard(
     onNudgeSpeedDirection: (Int) -> Unit,
     onVerifyInjection: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onFixCheck: (CheckResult) -> Unit,
     onOpenParams: () -> Unit,
     onOpenRoute: () -> Unit,
     onOpenFavorite: () -> Unit,
@@ -262,25 +267,43 @@ internal fun TelemetryControlCard(
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             if (!running && failedChecks.isNotEmpty()) {
+                val firstMissing = failedChecks.first()
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .padding(bottom = 11.dp)
                         .clip(RoundedCornerShape(13.dp))
-                        .tapFeedback(scaleDown = 0.99f, onClick = onOpenDiagnostics)
-                        .background(palette.pausedAmberContainer.copy(alpha = 0.72f))
-                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                        .background(palette.pausedAmberContainer.copy(alpha = 0.78f))
+                        .padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Info, null, Modifier.size(16.dp), tint = palette.pausedAmber)
-                    Text(
-                        "还差 ${failedChecks.size} 项环境准备：${failedChecks.first().name}",
-                        Modifier.weight(1f).padding(horizontal = 8.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(Icons.Default.ChevronRight, "查看诊断", Modifier.size(16.dp))
+                    Row(
+                        Modifier.weight(1f).clickable(onClick = onOpenDiagnostics).padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Info, null, Modifier.size(16.dp), tint = palette.pausedAmber)
+                        Text(
+                            if (failedChecks.size == 1) "还差 1 项准备：${firstMissing.name}"
+                            else "还差 ${failedChecks.size} 项准备：${firstMissing.name}",
+                            Modifier.weight(1f).padding(horizontal = 8.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = palette.pausedAmber,
+                        modifier = Modifier.tapFeedback(scaleDown = 0.94f) { onFixCheck(firstMissing) },
+                    ) {
+                        Text(
+                            "去开启",
+                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
                 }
             }
 
@@ -543,26 +566,20 @@ internal fun TelemetryControlCard(
                             maxLines = 1,
                         )
                         if (selected != null || running) {
-                            Row(
-                                Modifier.padding(top = 6.dp).clickable(onClick = onOpenParams),
+                            val presetLabel = MotionPreset.parse(settings.motionPresetId)?.config?.label ?: "自定义"
+                            val cadenceLabel = when {
+                                settings.engineId == "provider" -> "定位模式"
+                                settings.stepCadenceSpm == 0 -> "步频自动"
+                                else -> "${settings.stepCadenceSpm} spm"
+                            }
+                            FlowRow(
+                                Modifier.padding(top = 7.dp).clickable(onClick = onOpenParams),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                val cadenceLabel = when {
-                                    settings.engineId == "provider" -> "步频需 Hook"
-                                    settings.stepCadenceSpm == 0 -> "步频自动"
-                                    else -> "${settings.stepCadenceSpm} spm"
-                                }
-                                Text(
-                                    "${formatSpeed(settings.routeSpeedMps, speedUnit)} · 精度 %.0fm · %s".format(
-                                        settings.gpsAccuracyM,
-                                        cadenceLabel,
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                SummaryTagChip(presetLabel, highlight = true)
+                                SummaryTagChip(formatSpeed(settings.routeSpeedMps, speedUnit))
+                                SummaryTagChip("精度 %.0fm · %s".format(settings.gpsAccuracyM, cadenceLabel))
                             }
                         }
                     }
@@ -673,33 +690,43 @@ internal fun TelemetryControlCard(
                             Text("诊断")
                         }
                     } else {
+                        val needsSetup = failedChecks.isNotEmpty()
                         val canStart = when (standbyMode) {
                             SimController.Mode.ROUTE -> routeDraftCount >= 2 || selected != null
                             else -> selected != null
                         }
                         Button(
                             onClick = {
-                                when (standbyMode) {
+                                if (standbyMode != SimController.Mode.ROUTE && needsSetup) {
+                                    onFixCheck(failedChecks.first())
+                                } else when (standbyMode) {
                                     SimController.Mode.FIXED -> onStartFixed()
                                     SimController.Mode.ROUTE -> onOpenRoute()
                                     SimController.Mode.JOYSTICK -> onStartJoystick()
                                 }
                             },
-                            enabled = canStart && !busy,
+                            enabled = (canStart || needsSetup && standbyMode != SimController.Mode.ROUTE) && !busy,
                             modifier = Modifier.weight(1f).height(46.dp),
                             shape = RoundedCornerShape(15.dp),
                         ) {
                             if (busy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
+                            else Icon(
+                                if (standbyMode != SimController.Mode.ROUTE && needsSetup) Icons.Default.Verified else Icons.Default.PlayArrow,
+                                null,
+                                Modifier.size(20.dp),
+                            )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 when {
                                     busy -> "处理中…"
                                     standbyMode == SimController.Mode.ROUTE ->
                                         if (routeDraftCount >= 2) "规划与启动路线 ($routeDraftCount 点)" else "规划路线"
+                                    needsSetup -> "先开启${failedChecks.first().name}"
                                     standbyMode == SimController.Mode.JOYSTICK -> "启动摇杆模拟"
                                     else -> "开始定点模拟"
                                 },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         OutlinedButton(
@@ -714,6 +741,24 @@ internal fun TelemetryControlCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SummaryTagChip(text: String, highlight: Boolean = false) {
+    val palette = LocalTelemetryPalette.current
+    Surface(
+        shape = RoundedCornerShape(7.dp),
+        color = if (highlight) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f) else palette.metricSurface,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 

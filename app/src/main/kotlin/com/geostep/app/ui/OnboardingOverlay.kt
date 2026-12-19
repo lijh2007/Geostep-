@@ -131,9 +131,9 @@ internal fun OnboardingOverlay(
                     ) {
                         when (current) {
                             0 -> {
-                                Text("欢迎使用 Geostep", style = MaterialTheme.typography.headlineSmall)
+                                Text("欢迎使用 Geostep Pro", style = MaterialTheme.typography.headlineSmall)
                                 Text(
-                                    "面向联调与运动模拟的高精度位置、速度与步频工具。三步即可完成环境准备：",
+                                    "面向联调与跑步/步行拟真的高精度位置、配速与步频工具。三步即可上手：",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

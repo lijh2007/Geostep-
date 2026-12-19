@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,6 +92,18 @@ private fun MapHome(vm: HomeViewModel) {
     var slowMap by remember(map) { mutableStateOf(false) }
     var retryCount by remember(map) { mutableIntStateOf(0) }
     val darkMap = MaterialTheme.colorScheme.background.luminance() < .5f
+    SideEffect {
+        var ctx = context
+        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) {
+            ctx = ctx.baseContext
+        }
+        (ctx as? android.app.Activity)?.window?.let { window ->
+            WindowCompat.getInsetsController(window, hostView).apply {
+                isAppearanceLightStatusBars = !darkMap
+                isAppearanceLightNavigationBars = !darkMap
+            }
+        }
+    }
     val running = sim.engineState is EngineState.Running
     val openCheck = rememberPermissionAction(vm)
     val injectionChecks by vm.injectionChecks.collectAsState()
@@ -254,6 +267,7 @@ private fun MapHome(vm: HomeViewModel) {
                 onNudgeSpeedDirection = { dir -> vm.nudgeRouteSpeedByUnit(dir) },
                 onVerifyInjection = { vm.verifyInjection() },
                 onOpenDiagnostics = { diagnosticsOpen = true },
+                onFixCheck = openCheck,
                 onOpenParams = { panel = HomePanel.PARAMS },
                 onOpenRoute = { panel = HomePanel.ROUTE },
                 onOpenFavorite = { favoriteOpen = true },

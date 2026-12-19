@@ -203,6 +203,7 @@ internal fun RoutePanel(vm: HomeViewModel, onEditMap: () -> Unit, onPreview: (Li
     val fetchingElevation by vm.fetchingElevation.collectAsState()
     val routeHasElevation by vm.routeHasElevation.collectAsState()
     val routeAscentM by vm.routeAscentM.collectAsState()
+    val gpxSpeedPrompt by vm.gpxSpeedPromptVisible.collectAsState()
     val selected by vm.selected.collectAsState()
     val settings by vm.settings.collectAsState()
     val sim by vm.sim.collectAsState()
@@ -254,11 +255,61 @@ internal fun RoutePanel(vm: HomeViewModel, onEditMap: () -> Unit, onPreview: (Li
                 }
             }
         }
+        if (gpxSpeedPrompt) item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Speed, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("检测到 GPX 含录制速度", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(
+                        "是否按文件里每段的真实配速起伏回放？（否则统一按下方目标速度模拟）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { vm.acceptGpxRecordedSpeed() },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp),
+                        ) { Text("按原速回放", style = MaterialTheme.typography.labelMedium) }
+                        TextButton(
+                            onClick = { vm.dismissGpxSpeedPrompt() },
+                            modifier = Modifier.height(36.dp),
+                        ) { Text("保持滑杆速度", style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+            }
+        }
         item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        if (importedTrack) vm.postMessage("请先保存并清空当前轨迹，再创建新的途经点路线") else onEditMap()
+                    },
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Default.AddLocationAlt, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("地图选点")
+                }
+                FilledTonalButton(
+                    onClick = { importer.launch(arrayOf("application/gpx+xml", "text/*", "application/octet-stream", "application/xml")) },
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Default.FileUpload, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("导入 GPX")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    if (importedTrack) vm.postMessage("请先保存并清空当前轨迹，再创建新的途经点路线") else onEditMap()
-                }) { Icon(Icons.Default.AddLocationAlt, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text("地图选点") }
                 OutlinedButton(onClick = { selected?.let { vm.addRoutePoint(it) } }, enabled = selected != null && controls.size < 100) { Text("加入当前点") }
                 OutlinedButton(onClick = { vm.removeLastRoutePoint() }, enabled = controls.isNotEmpty()) { Icon(Icons.Default.Undo, "撤销末点", Modifier.size(17.dp)) }
                 OutlinedButton(onClick = { clear = true }, enabled = draft.isNotEmpty()) { Text("清空") }
@@ -421,7 +472,7 @@ internal fun ParametersPanel(vm: HomeViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "轻点场景预设一键配置真人状态；点击蓝色数值可按当前单位精确输入。",
+                "轻点场景一键套用；点蓝色数值可按当前单位精确输入。",
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -435,16 +486,17 @@ internal fun ParametersPanel(vm: HomeViewModel) {
             }
         }
 
-        // 运动场景预设横向胶囊条
+        // 运动场景预设：两行自适应网格，避免右侧露半截
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.DirectionsRun, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(6.dp))
                 Text("运动场景预设", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 MotionPreset.entries.forEach { preset ->
                     FilterChip(
@@ -455,23 +507,24 @@ internal fun ParametersPanel(vm: HomeViewModel) {
                 }
             }
             Text(
-                activePreset?.config?.summary ?: "当前为自定义参数（选择上方预设可一键开启全套真人运动拟真）",
+                activePreset?.config?.summary ?: "当前为自定义参数，点选预设可一键开启真人运动",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
+        // 首屏核心卡片：单位切换 + 目标速度/配速滑杆
         Surface(
             modifier = Modifier.liquidGlassChip(RoundedCornerShape(18.dp), veilAlpha = 0.92f),
             shape = RoundedCornerShape(18.dp),
             color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Speed, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text("配速与浮动", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("速度与配速", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
@@ -492,91 +545,115 @@ internal fun ParametersPanel(vm: HomeViewModel) {
                     unit = speedUnit,
                     onValueMps = { vm.setRouteSpeed(it) },
                 )
-                Text("波动形态", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SpeedProfile.entries.forEach { profile ->
-                        FilterChip(
-                            selected = speedProfile == profile,
-                            onClick = { vm.setSpeedProfile(profile) },
-                            label = { Text(speedProfileLabel(profile)) },
-                        )
-                    }
-                }
-                if (speedProfile == SpeedProfile.NATURAL || speedProfile == SpeedProfile.RANDOM_WALK || speedProfile == SpeedProfile.INTERVAL) {
-                    Text("浮动范围方式", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SpeedFluctuationMode.entries.forEach { m ->
-                            FilterChip(
-                                selected = fluctMode == m,
-                                onClick = { vm.setSpeedFluctuationMode(m) },
-                                label = { Text(fluctuationModeLabel(m)) },
-                            )
-                        }
-                    }
-                    if (fluctMode == SpeedFluctuationMode.PERCENT) {
-                        SettingSlider(
-                            title = "浮动幅度",
-                            display = if (settings.speedVariabilityPercent == 0) "恒定" else "±${settings.speedVariabilityPercent}%",
-                            value = settings.speedVariabilityPercent.toFloat(),
-                            range = 0f..40f,
-                            defaultValue = 5f,
-                            unit = "%",
-                            presets = listOf("微幅 5%" to 5f, "自然 10%" to 10f, "明显 20%" to 20f, "宽幅 35%" to 35f),
-                            onValue = { vm.setSpeedVariabilityPercent(it.toInt()) },
-                        )
-                    } else {
-                        SpeedUnitSlider(
-                            title = "最低速度 / 最慢配速",
-                            valueMps = minOf(settings.speedMinMps, settings.speedMaxMps),
-                            unit = speedUnit,
-                            showPresets = false,
-                            onValueMps = { lo ->
-                                val hi = maxOf(lo, settings.speedMaxMps)
-                                vm.setSpeedRange(lo, hi)
-                            },
-                        )
-                        SpeedUnitSlider(
-                            title = "最高速度 / 最快配速",
-                            valueMps = maxOf(settings.speedMinMps, settings.speedMaxMps),
-                            unit = speedUnit,
-                            showPresets = false,
-                            onValueMps = { hi ->
-                                val lo = minOf(settings.speedMinMps, hi)
-                                vm.setSpeedRange(lo, hi)
-                            },
-                        )
-                    }
-                    SettingSlider(
-                        title = "起伏周期",
-                        display = "${settings.speedFluctuationPeriodSec} s",
-                        value = settings.speedFluctuationPeriodSec.toFloat(),
-                        range = 15f..300f,
-                        defaultValue = 60f,
-                        unit = "s",
-                        presets = listOf("快 30s" to 30f, "常规 60s" to 60f, "长 120s" to 120f, "缓 240s" to 240f),
-                        onValue = { vm.setSpeedFluctuationPeriodSec(it.toInt()) },
-                    )
-                    if (speedProfile != SpeedProfile.INTERVAL) {
-                        SwitchRow(
-                            "长距均速守恒",
-                            "对波动曲线做调和补偿，确保整段路线的平均速度接近目标值",
-                            settings.speedKeepAverage,
-                        ) { vm.setSpeedKeepAverage(it) }
-                    }
-                }
-                SwitchRow(
-                    "优先使用 GPX 录制速度",
-                    "默认关闭以保证目标速度绝对一致；开启后沿用 GPX 分段速度",
-                    settings.useRecordedRouteSpeed,
-                ) { vm.setUseRecordedRouteSpeed(it) }
             }
         }
 
+        // 高级组 1：波动形态与浮动范围（默认折叠 + 实时摘要）
+        val curveHint = when (speedProfile) {
+            SpeedProfile.CONSTANT -> "精准匀速" + if (settings.useRecordedRouteSpeed) " · GPX原速优先" else ""
+            SpeedProfile.SINE -> "起终点缓启停"
+            else -> buildString {
+                append(speedProfileLabel(speedProfile))
+                if (fluctMode == SpeedFluctuationMode.PERCENT) append(" · ±${settings.speedVariabilityPercent}%")
+                else append(" · 区间")
+                append(" · ${settings.speedFluctuationPeriodSec}s")
+            }
+        }
+        CollapsibleSection(
+            title = "波动与曲线",
+            hint = curveHint,
+            icon = Icons.Default.Timeline,
+            initiallyExpanded = false,
+        ) {
+            Text("波动形态", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SpeedProfile.entries.forEach { profile ->
+                    FilterChip(
+                        selected = speedProfile == profile,
+                        onClick = { vm.setSpeedProfile(profile) },
+                        label = { Text(speedProfileLabel(profile)) },
+                    )
+                }
+            }
+            if (speedProfile == SpeedProfile.NATURAL || speedProfile == SpeedProfile.RANDOM_WALK || speedProfile == SpeedProfile.INTERVAL) {
+                Text("浮动范围方式", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpeedFluctuationMode.entries.forEach { m ->
+                        FilterChip(
+                            selected = fluctMode == m,
+                            onClick = { vm.setSpeedFluctuationMode(m) },
+                            label = { Text(fluctuationModeLabel(m)) },
+                        )
+                    }
+                }
+                if (fluctMode == SpeedFluctuationMode.PERCENT) {
+                    SettingSlider(
+                        title = "浮动幅度",
+                        display = if (settings.speedVariabilityPercent == 0) "恒定" else "±${settings.speedVariabilityPercent}%",
+                        value = settings.speedVariabilityPercent.toFloat(),
+                        range = 0f..40f,
+                        defaultValue = 5f,
+                        unit = "%",
+                        presets = listOf("微幅 5%" to 5f, "自然 10%" to 10f, "明显 20%" to 20f, "宽幅 35%" to 35f),
+                        onValue = { vm.setSpeedVariabilityPercent(it.toInt()) },
+                    )
+                } else {
+                    SpeedUnitSlider(
+                        title = "最低速度 / 最慢配速",
+                        valueMps = minOf(settings.speedMinMps, settings.speedMaxMps),
+                        unit = speedUnit,
+                        showPresets = false,
+                        onValueMps = { lo ->
+                            val hi = maxOf(lo, settings.speedMaxMps)
+                            vm.setSpeedRange(lo, hi)
+                        },
+                    )
+                    SpeedUnitSlider(
+                        title = "最高速度 / 最快配速",
+                        valueMps = maxOf(settings.speedMinMps, settings.speedMaxMps),
+                        unit = speedUnit,
+                        showPresets = false,
+                        onValueMps = { hi ->
+                            val lo = minOf(settings.speedMinMps, hi)
+                            vm.setSpeedRange(lo, hi)
+                        },
+                    )
+                }
+                SettingSlider(
+                    title = "起伏周期",
+                    display = "${settings.speedFluctuationPeriodSec} s",
+                    value = settings.speedFluctuationPeriodSec.toFloat(),
+                    range = 15f..300f,
+                    defaultValue = 60f,
+                    unit = "s",
+                    presets = listOf("快 30s" to 30f, "常规 60s" to 60f, "长 120s" to 120f, "缓 240s" to 240f),
+                    onValue = { vm.setSpeedFluctuationPeriodSec(it.toInt()) },
+                )
+                if (speedProfile != SpeedProfile.INTERVAL) {
+                    SwitchRow(
+                        "长距均速守恒",
+                        "对波动曲线做调和补偿，确保整段路线的平均速度接近目标值",
+                        settings.speedKeepAverage,
+                    ) { vm.setSpeedKeepAverage(it) }
+                }
+            }
+            SwitchRow(
+                "优先使用 GPX 录制速度",
+                "默认关闭以保证目标速度绝对一致；开启后沿用 GPX 分段速度",
+                settings.useRecordedRouteSpeed,
+            ) { vm.setUseRecordedRouteSpeed(it) }
+        }
+
+        // 高级组 2：海拔与坡度（默认折叠 + 实时摘要）
+        val elevHint = "${elevationProfileLabel(elevProfile)} · %.0fm · %.0f hPa".format(
+            settings.altitudeM,
+            SensorPhysics.altitudeToPressureHpa(settings.altitudeM),
+        ) + if (settings.gradeSpeedCoupling) " · 坡度调速开" else ""
         CollapsibleSection(
             title = "海拔与坡度",
-            hint = "基准海拔、地形起伏、坡度调速与气压联动",
+            hint = elevHint,
             icon = Icons.Default.Terrain,
-            initiallyExpanded = true,
+            initiallyExpanded = false,
         ) {
             Text("本地地形起伏（路线无真实高程时生效）", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -612,11 +689,17 @@ internal fun ParametersPanel(vm: HomeViewModel) {
             )
         }
 
+        val behaviorTags = buildList {
+            if (settings.warmupEnabled) add("热身")
+            if (settings.fatigueEnabled) add("疲劳")
+            if (settings.cornerSlowdownEnabled) add("弯道")
+            if (settings.randomStopsEnabled) add("短停")
+        }
         CollapsibleSection(
             title = "真人行为模拟",
-            hint = "热身、后程疲劳、圆滑过弯降速与红绿灯停顿",
+            hint = if (behaviorTags.isEmpty()) "未开启（点击可启用热身/弯道/短停）" else behaviorTags.joinToString(" · "),
             icon = Icons.Default.SelfImprovement,
-            initiallyExpanded = true,
+            initiallyExpanded = false,
         ) {
             SwitchRow(
                 "热身渐进",
@@ -640,10 +723,16 @@ internal fun ParametersPanel(vm: HomeViewModel) {
             ) { vm.setRandomStopsEnabled(it) }
         }
 
+        val cadenceHint = buildString {
+            append(if (settings.stepCadenceSpm == SimConfig.STEP_CADENCE_AUTO) "自动" else "${settings.stepCadenceSpm} 步/分")
+            append(if (settings.stepCadenceVariabilityPercent == 0) " · 恒定" else " · ±${settings.stepCadenceVariabilityPercent}%")
+            if (settings.engineId == "provider") append(" · 需 Hook/Root")
+        }
         CollapsibleSection(
             title = "步频与节拍",
-            hint = "步频、自然起伏与周期",
+            hint = cadenceHint,
             icon = Icons.Default.DirectionsWalk,
+            initiallyExpanded = false,
         ) {
             SettingSlider(
                 title = "模拟步频 (步/分)",
@@ -698,7 +787,7 @@ internal fun ParametersPanel(vm: HomeViewModel) {
                                 "（${settings.stepCadencePeriodSec} 秒一个回合），计步事件间隔随之变化，看起来像真人走路。",
                     )
                     append("第三方运动 App（小米运动健康等）需要授予“身体活动”权限，并在 Root 模式下把载荷注入它的进程；")
-                    append("若它们走 Health Connect/系统健康数据而不是传感器，Geostep 无法改写那部分记录。")
+                    append("若它们走 Health Connect/系统健康数据而不是传感器，Geostep Pro 无法改写那部分记录。")
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (settings.engineId == "provider") MaterialTheme.colorScheme.error
@@ -709,8 +798,9 @@ internal fun ParametersPanel(vm: HomeViewModel) {
 
         CollapsibleSection(
             title = "定位与信号",
-            hint = "水平精度、卫星数与更新间隔",
+            hint = "精度 %.0fm · ${settings.satellites} 颗 · ${settings.simIntervalMs}ms".format(settings.gpsAccuracyM),
             icon = Icons.Default.SatelliteAlt,
+            initiallyExpanded = false,
         ) {
             SettingSlider(
                 title = "水平精度",
@@ -747,9 +837,9 @@ internal fun ParametersPanel(vm: HomeViewModel) {
 
         CollapsibleSection(
             title = "GPS 漂移",
-            hint = "在半径内微幅浮动坐标，避免静止死点",
+            hint = if (settings.jitterEnabled) "开启 · 半径 %.1fm".format(settings.jitterMeters) else "关闭（点击启用防静止死点漂移）",
             icon = Icons.Default.Moving,
-            initiallyExpanded = settings.jitterEnabled,
+            initiallyExpanded = false,
         ) {
             SwitchRow(
                 "小范围随机移动",

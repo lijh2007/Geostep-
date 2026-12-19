@@ -20,7 +20,7 @@ internal fun distanceLabel(meters: Double): String =
     if (meters >= 1000) "%.2f km".format(Locale.US, meters / 1000) else "%.0f m".format(Locale.US, meters)
 
 internal fun errorLabel(failed: EngineState.Failed): String = when (failed.reason) {
-    SimError.MOCK_APPOP_DENIED -> "请在开发者选项中将 Geostep 设为模拟位置应用"
+    SimError.MOCK_APPOP_DENIED -> "请在开发者选项中将 Geostep Pro 设为模拟位置应用"
     SimError.PERMISSION_DENIED -> "定位权限未开启，点击查看设置"
     SimError.MODULE_UNREACHABLE -> "LSPosed 模块未生效：启用模块、勾选系统框架与目标应用后重启"
     SimError.ACK_TIMEOUT -> "引擎响应超时，请查看诊断后重试"

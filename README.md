@@ -1,11 +1,11 @@
 # Geostep Pro
 
-**定位 · 配速 · 步频 · 轨迹** —— 面向开发与测试的 Android 位置 / 真人运动模拟工具（当前版本 **`0.9.0`** / `versionCode 42`）。
+**定位 · 配速 · 步频 · 轨迹** —— 面向开发与测试的 Android 位置 / 真人运动模拟工具（当前版本 **`0.9.1`** / `versionCode 43`）。
 
-Geostep Pro 是 [jie8190/MockGeo](https://github.com/jie8190/MockGeo) 的深度重构分支：保留三种注入模式，修复全链路速度精度问题，补齐**分/千米配速全量调节**、**真人跑步/走路动态行为**、**真实海拔/坡度与气压计联动**、**运动双模态步态传感器合成**、**运动遥测 HUD 与新手引导**。
+Geostep Pro 是 [jie8190/MockGeo](https://github.com/jie8190/MockGeo) 的深度重构分支：保留三种注入模式，修复全链路速度精度问题，补齐**分/千米配速全量调节**、**真人跑步/走路动态行为**、**真实海拔/坡度与气压计联动**、**运动双模态步态传感器合成**、**直达授权/快捷预设的新手友好交互**。
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.9.0-007AFF" alt="Version 0.9.0"/>
+  <img src="https://img.shields.io/badge/Version-0.9.1-007AFF" alt="Version 0.9.1"/>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?logo=android&logoColor=white" alt="Android 8.0+"/>
   <img src="https://img.shields.io/badge/Kotlin-2.2%20%2B%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin"/>
   <img src="https://img.shields.io/badge/NDK-C%2B%2B23%20%2F%20LSPlant-00599C?logo=cplusplus&logoColor=white" alt="NDK C++23 / LSPlant"/>
@@ -78,8 +78,8 @@ Geostep Pro 是 [jie8190/MockGeo](https://github.com/jie8190/MockGeo) 的深度�
 
 从 Releases 下载：
 
-* `Geostep-Pro-0.9.0-app.apk` —— 主应用（Release 公开版）
-* `Geostep-Pro-0.9.0-app-debug.apk` —— 主应用（Debug 测试版）
+* `Geostep-Pro-0.9.1-app.apk` —— 主应用（Release 公开版）
+* `Geostep-Pro-0.9.1-app-debug.apk` —— 主应用（Debug 测试版）
 * `Geostep-0.3.22-module.apk` —— LSPosed 模块（仅 LSPosed 模式需要，已同步适配 `com.geostep.pro`）
 
 当前主应用包名为 **`com.geostep.pro`**（应用名 **Geostep Pro**），LSPosed 模块包名为 **`com.geostep.module`**。与旧版 `com.geostep.app` / `com.mockgeo.*` 为不同包名，可先导出配置再导入。

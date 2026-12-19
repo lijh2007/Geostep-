@@ -109,6 +109,8 @@ class HomeViewModel(
     val routeHasElevation: StateFlow<Boolean> = _routeHasElevation
     private val _routeAscentM = MutableStateFlow(0.0)
     val routeAscentM: StateFlow<Double> = _routeAscentM
+    private val _gpxSpeedPromptVisible = MutableStateFlow(false)
+    val gpxSpeedPromptVisible: StateFlow<Boolean> = _gpxSpeedPromptVisible
     private val elevationClient = ElevationClient()
     private var searchJob: Job? = null
     private var locatingJob: Job? = null
@@ -734,10 +736,22 @@ class HomeViewModel(
             check(revision == draftRevision) { "草稿已更改，请重新导入" }
             replaceDraft(track.points.map { LatLng(it.lat, it.lng) }, track.points, emptyList())
             select(routeDraft.value.first()); setSelectedName(track.name ?: "导入路线")
-            postMessage("已导入 ${track.points.size} 个点，保留海拔和分段速度")
+            val hasSpeed = track.points.any { it.speedMps != null && it.speedMps!!.isFinite() && it.speedMps!! > 0.05 }
+            if (hasSpeed && !settings.value.useRecordedRouteSpeed) {
+                _gpxSpeedPromptVisible.value = true
+                postMessage("已导入 ${track.points.size} 个点，检测到录制速度，可在路线卡一键启用")
+            } else {
+                _gpxSpeedPromptVisible.value = false
+                postMessage("已导入 ${track.points.size} 个点")
+            }
         }
         return null
     }
+    fun acceptGpxRecordedSpeed() = work("已开启按 GPX 录制速度回放") {
+        settingsRepo.setUseRecordedRouteSpeed(true)
+        _gpxSpeedPromptVisible.value = false
+    }
+    fun dismissGpxSpeedPrompt() { _gpxSpeedPromptVisible.value = false }
     fun exportGpx(uri: Uri, name: String = "Geostep 路线"): String? {
         if (detailedDraft.isEmpty()) return "路线为空"
         val points = detailedDraft.toList()

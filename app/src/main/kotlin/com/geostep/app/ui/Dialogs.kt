@@ -42,6 +42,15 @@ internal fun CoordinateDialog(current: LatLng?, onDismiss: () -> Unit, title: St
     var lng by rememberSaveable { mutableStateOf(current?.lng?.toString().orEmpty()) }
     var coordSys by rememberSaveable { mutableStateOf("wgs84") }
     var pasteHint by remember { mutableStateOf<String?>(null) }
+    var detectedClip by remember { mutableStateOf<Triple<Double, Double, Boolean>?>(null) }
+    LaunchedEffect(Unit) {
+        if (current == null) {
+            val text = runCatching {
+                clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+            }.getOrDefault("")
+            detectedClip = com.geostep.app.geo.AmapKeyStore.parseCoordinateText(text)
+        }
+    }
     val latitude = lat.trim().toDoubleOrNull()
     val longitude = lng.trim().toDoubleOrNull()
     val latValid = latitude != null && latitude.isFinite() && latitude in -90.0..90.0
@@ -61,6 +70,29 @@ internal fun CoordinateDialog(current: LatLng?, onDismiss: () -> Unit, title: St
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("选择来源坐标系（高德/百度拾取器复制的坐标将自动反算为标准 WGS 84）：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                detectedClip?.let { clip ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            lat = "%.6f".format(java.util.Locale.US, clip.first)
+                            lng = "%.6f".format(java.util.Locale.US, clip.second)
+                            pasteHint = if (clip.third) "已自动按「经度,纬度」识别并填入" else "已填入剪贴板坐标"
+                            detectedClip = null
+                        },
+                    ) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.ContentPaste, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                "检测到剪贴板坐标 %.5f, %.5f".format(java.util.Locale.US, clip.first, clip.second),
+                                Modifier.weight(1f).padding(horizontal = 8.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text("填入", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("wgs84" to "WGS 84", "gcj02" to "高德/腾讯", "bd09" to "百度 BD-09").forEach { (id, label) ->
                         FilterChip(selected = coordSys == id, onClick = { coordSys = id }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
@@ -158,8 +190,8 @@ fun SettingsDialog(vm: HomeViewModel, onDismiss: () -> Unit) {
                         Icon(Icons.Default.Explore, null, Modifier.padding(10.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                     Column(Modifier.padding(start = 14.dp)) {
-                        Text("Geostep", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("自由探索每一处位置与路线", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 3.dp))
+                        Text("Geostep Pro", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("v${com.geostep.app.BuildConfig.VERSION_NAME} · 定位 · 配速 · 步频 · 轨迹", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 3.dp))
                     }
                 }
             }
@@ -217,7 +249,7 @@ fun SettingsDialog(vm: HomeViewModel, onDismiss: () -> Unit) {
             }
             Text(if (idle) {
                 when (settings.engineId) {
-                    "provider" -> "在系统「开发者选项 → 选择模拟位置信息应用」中选中 Geostep 即可使用。"
+                    "provider" -> "在系统「开发者选项 → 选择模拟位置信息应用」中选中 Geostep Pro 即可使用。"
                     "root" -> "首次开始时加载 Root 组件。若系统仍驻留 LSPosed，请先停用框架注入并手动重启；应用内传感器兼容项暂不支持。"
                     else -> "启用 Geostep 模块后生效，全局接管定位请求。"
                 }

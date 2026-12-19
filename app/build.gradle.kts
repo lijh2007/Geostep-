@@ -64,8 +64,8 @@ android {
         applicationId = "com.geostep.pro"
         minSdk = 26
         targetSdk = 36
-        versionCode = 42
-        versionName = "0.9.0"
+        versionCode = 43
+        versionName = "0.9.1"
         ndk { abiFilters += appAbis }
         buildConfigField("String", "AMAP_API_KEY", "\"$amapApiKey\"")
         manifestPlaceholders["AMAP_API_KEY"] = amapApiKey

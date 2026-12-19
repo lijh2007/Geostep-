@@ -121,7 +121,7 @@ fun SplashOverlay(onFinished: () -> Unit) {
 
             Box(modifier = Modifier.height(22.dp))
             Text(
-                text = "Geostep",
+                text = "Geostep Pro",
                 fontSize = 34.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.5.sp,
@@ -131,7 +131,7 @@ fun SplashOverlay(onFinished: () -> Unit) {
             )
             Box(modifier = Modifier.height(6.dp))
             Text(
-                text = "定位 · 精确速度 · 步频",
+                text = "定位 · 配速 · 步频 · 轨迹",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f * textProgress.value),
                 letterSpacing = 3.5.sp,
