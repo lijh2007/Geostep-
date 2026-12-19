@@ -31,7 +31,9 @@ import com.geostep.app.R
 import com.geostep.app.sim.SimController
 import com.geostep.app.sim.SimulationService
 import com.geostep.app.ui.ParameterLimits
+import com.geostep.app.ui.formatAltitude
 import com.geostep.app.ui.formatSpeed
+import com.geostep.app.ui.stepSpeedByUnit
 import com.geostep.core.data.prefs.SettingsRepository
 import com.geostep.core.model.EngineState
 import com.geostep.core.model.JoystickVector
@@ -159,13 +161,13 @@ class JoystickOverlayService : Service() {
         }
         val slowBtn = actionButton("- 慢", accentColor) {
             scope.launch {
-                val next = ParameterLimits.routeSpeed(currentTargetMps - 0.3)
+                val next = stepSpeedByUnit(currentTargetMps, currentSpeedUnit, -1)
                 runCatching { settingsRepo.setRouteSpeed(next) }
             }
         }
         val fastBtn = actionButton("+ 快", accentColor) {
             scope.launch {
-                val next = ParameterLimits.routeSpeed(currentTargetMps + 0.3)
+                val next = stepSpeedByUnit(currentTargetMps, currentSpeedUnit, 1)
                 runCatching { settingsRepo.setRouteSpeed(next) }
             }
         }
@@ -262,7 +264,7 @@ class JoystickOverlayService : Service() {
                             SimController.Mode.JOYSTICK -> "摇杆"
                         }
                         if (ui.paused) "$mode · 已暂停"
-                        else "$mode · ${formatSpeed(ui.measuredSpeedMps, currentSpeedUnit)}"
+                        else "$mode·${ui.motionPhase.label} · ${formatSpeed(ui.measuredSpeedMps, currentSpeedUnit)} · ${formatAltitude(ui.currentAltitudeM)}"
                     }
                     else -> "等待模拟启动…"
                 }

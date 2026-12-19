@@ -1,5 +1,7 @@
 package com.geostep.core.data.prefs
 
+import com.geostep.core.model.ElevationProfile
+import com.geostep.core.model.SpeedFluctuationMode
 import com.geostep.core.model.SpeedProfile
 import com.geostep.core.model.SpeedUnit
 import org.json.JSONObject
@@ -29,6 +31,19 @@ internal object SettingsJson {
             .put("sineSpeedCurve", value.sineSpeedCurve)
             .put("speedUnit", value.speedUnit)
             .put("speedProfile", value.speedProfile)
+            .put("speedFluctuationMode", value.speedFluctuationMode)
+            .put("speedVariabilityPercent", value.speedVariabilityPercent)
+            .put("speedFluctuationPeriodSec", value.speedFluctuationPeriodSec)
+            .put("speedMinMps", value.speedMinMps)
+            .put("speedMaxMps", value.speedMaxMps)
+            .put("speedKeepAverage", value.speedKeepAverage)
+            .put("elevationProfile", value.elevationProfile)
+            .put("gradeSpeedCoupling", value.gradeSpeedCoupling)
+            .put("warmupEnabled", value.warmupEnabled)
+            .put("fatigueEnabled", value.fatigueEnabled)
+            .put("cornerSlowdownEnabled", value.cornerSlowdownEnabled)
+            .put("randomStopsEnabled", value.randomStopsEnabled)
+            .put("motionPresetId", value.motionPresetId)
             .put("useRecordedRouteSpeed", value.useRecordedRouteSpeed)
         return JSONObject().put("format", "geostep-settings").put("version", 1)
             .put("settings", payload).toString(2)
@@ -82,6 +97,19 @@ internal object SettingsJson {
                 payload.optString("speedProfile", "").ifEmpty { null },
                 legacySine = false,
             ).id,
+            speedFluctuationMode = SpeedFluctuationMode.parse(payload.optString("speedFluctuationMode", "")).id,
+            speedVariabilityPercent = optionalInteger(payload, "speedVariabilityPercent", 0..40, 5),
+            speedFluctuationPeriodSec = optionalInteger(payload, "speedFluctuationPeriodSec", 15..300, 60),
+            speedMinMps = optionalNumber(payload, "speedMinMps", 0.1..30.0, 1.2),
+            speedMaxMps = optionalNumber(payload, "speedMaxMps", 0.1..30.0, 1.6),
+            speedKeepAverage = optionalBoolean(payload, "speedKeepAverage", true),
+            elevationProfile = ElevationProfile.parse(payload.optString("elevationProfile", "")).id,
+            gradeSpeedCoupling = optionalBoolean(payload, "gradeSpeedCoupling", false),
+            warmupEnabled = optionalBoolean(payload, "warmupEnabled", false),
+            fatigueEnabled = optionalBoolean(payload, "fatigueEnabled", false),
+            cornerSlowdownEnabled = optionalBoolean(payload, "cornerSlowdownEnabled", false),
+            randomStopsEnabled = optionalBoolean(payload, "randomStopsEnabled", false),
+            motionPresetId = payload.optString("motionPresetId", "custom").ifBlank { "custom" },
             useRecordedRouteSpeed = optionalBoolean(payload, "useRecordedRouteSpeed", false),
         )
     }
@@ -109,6 +137,9 @@ internal object SettingsJson {
 
     private fun optionalBoolean(json: JSONObject, key: String, default: Boolean): Boolean =
         if (!json.has(key)) default else boolean(json, key)
+
+    private fun optionalNumber(json: JSONObject, key: String, range: ClosedFloatingPointRange<Double>, default: Double): Double =
+        if (!json.has(key)) default else number(json, key, range)
 
     private fun string(json: JSONObject, key: String): String =
         json.opt(key) as? String ?: error("$key 必须为文本")

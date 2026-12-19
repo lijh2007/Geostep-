@@ -83,4 +83,23 @@ class GenerationAndPolicyTest {
             assertThat(quota.claim(1)).isEqualTo(0)
         } finally { pool.shutdownNow() }
     }
+    @Test fun `barometer follows altitude and running produces stronger vertical gait impact than walking`() {
+        val lowP = FloatArray(1)
+        val highP = FloatArray(1)
+        assertThat(SensorSynth.apply(6, lowP, base.copy(altitude = 10.0), 1000L)).isTrue()
+        assertThat(SensorSynth.apply(6, highP, base.copy(altitude = 800.0), 1000L)).isTrue()
+        assertThat(highP[0]).isLessThan(lowP[0])
+
+        val walkPeak = (0..2000 step 25).maxOf { t ->
+            val lin = FloatArray(3)
+            SensorSynth.apply(10, lin, base.copy(speed = 1.4f), t.toLong())
+            abs(lin[2])
+        }
+        val runPeak = (0..2000 step 25).maxOf { t ->
+            val lin = FloatArray(3)
+            SensorSynth.apply(10, lin, base.copy(speed = 3.2f), t.toLong())
+            abs(lin[2])
+        }
+        assertThat(runPeak).isGreaterThan(walkPeak * 1.8f)
+    }
 }

@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import com.geostep.core.model.MotionExtrapolator
+import com.geostep.core.model.SensorPhysics
 
 /**
  * 假 Location 工厂。字段填法对齐 docs/08 §5 与 HLocation 的实测表（docs/03 §3）：
@@ -34,15 +35,21 @@ object FakeLocationFactory {
             state.lat, state.lng, state.speed.toDouble(), state.bearing, deltaMs,
             MotionExtrapolator.DEFAULT_MAX_EXTRAPOLATE_MS,
         )
+        val dyn = SensorPhysics.dynamicAccuracy(
+            baseAccuracyM = 3.5f,
+            satellites = state.satellites,
+            speedMps = state.speed,
+            nowMs = nowElapsedMs,
+        )
         loc.latitude = projLat
         loc.longitude = projLng
         loc.altitude = state.altitude
-        loc.accuracy = 5f
+        loc.accuracy = dyn.horizontalM
         loc.speed = state.speed
         loc.bearing = state.bearing
-        loc.verticalAccuracyMeters = 1.0f
-        loc.speedAccuracyMetersPerSecond = 0.5f
-        loc.bearingAccuracyDegrees = 1.0f
+        loc.verticalAccuracyMeters = dyn.verticalM
+        loc.speedAccuracyMetersPerSecond = dyn.speedMps
+        loc.bearingAccuracyDegrees = dyn.bearingDeg
         loc.time = System.currentTimeMillis()
         loc.elapsedRealtimeNanos = nowNanos
         loc.setExtras(Bundle().apply { putInt("satellites", state.satellites) })
@@ -64,15 +71,21 @@ object FakeLocationFactory {
         val (projLat, projLng) = MotionExtrapolator.projectLatLng(
             cfg.lat, cfg.lng, cfg.speedMps.toDouble(), cfg.bearingDeg, deltaMs, maxDeltaMs,
         )
+        val dyn = SensorPhysics.dynamicAccuracy(
+            baseAccuracyM = cfg.accuracyM,
+            satellites = cfg.satellites,
+            speedMps = cfg.speedMps,
+            nowMs = nowElapsedMs,
+        )
         loc.latitude = projLat
         loc.longitude = projLng
         loc.altitude = cfg.altitude
-        loc.accuracy = cfg.accuracyM
+        loc.accuracy = dyn.horizontalM
         loc.speed = cfg.speedMps
         loc.bearing = cfg.bearingDeg
-        loc.verticalAccuracyMeters = 1.0f
-        loc.speedAccuracyMetersPerSecond = 0.5f
-        loc.bearingAccuracyDegrees = 1.0f
+        loc.verticalAccuracyMeters = dyn.verticalM
+        loc.speedAccuracyMetersPerSecond = dyn.speedMps
+        loc.bearingAccuracyDegrees = dyn.bearingDeg
         loc.time = System.currentTimeMillis()
         loc.elapsedRealtimeNanos = nowNanos
         loc.setExtras(Bundle().apply { putInt("satellites", cfg.satellites) })

@@ -1,8 +1,11 @@
 package com.geostep.app.ui
 
+import com.geostep.core.model.ElevationProfile
 import com.geostep.core.model.EngineState
 import com.geostep.core.model.LatLng
+import com.geostep.core.model.PaceFormat
 import com.geostep.core.model.SimError
+import com.geostep.core.model.SpeedFluctuationMode
 import com.geostep.core.model.SpeedProfile
 import com.geostep.core.model.SpeedUnit
 import java.util.Locale
@@ -29,16 +32,8 @@ internal fun formatSpeedValue(mps: Double, unit: SpeedUnit): String {
     val safe = if (mps.isFinite() && mps > 0.0) mps else 0.0
     return when (unit) {
         SpeedUnit.MPS -> "%.2f".format(Locale.US, safe)
-        SpeedUnit.KMH -> "%.1f".format(Locale.US, safe * 3.6)
-        SpeedUnit.PACE -> {
-            if (safe < 0.05) "--'--\""
-            else {
-                val secPerKm = (1000.0 / safe).roundToInt().coerceAtMost(99 * 60 + 59)
-                val min = secPerKm / 60
-                val sec = secPerKm % 60
-                "%d'%02d\"".format(Locale.US, min, sec)
-            }
-        }
+        SpeedUnit.KMH -> "%.1f".format(Locale.US, PaceFormat.mpsToKmh(safe))
+        SpeedUnit.PACE -> PaceFormat.mpsToSecPerKm(safe)?.let(PaceFormat::formatSecPerKm) ?: "--'--\""
     }
 }
 
@@ -73,5 +68,42 @@ internal fun formatDuration(seconds: Double): String {
 internal fun speedProfileLabel(profile: SpeedProfile): String = when (profile) {
     SpeedProfile.CONSTANT -> "精准匀速"
     SpeedProfile.NATURAL -> "自然均速"
+    SpeedProfile.RANDOM_WALK -> "随机游走"
+    SpeedProfile.INTERVAL -> "间歇交替"
     SpeedProfile.SINE -> "缓启停"
+}
+
+internal fun elevationProfileLabel(profile: ElevationProfile): String = when (profile) {
+    ElevationProfile.FLAT -> "平坦"
+    ElevationProfile.GENTLE -> "缓坡"
+    ElevationProfile.HILLY -> "丘陵"
+}
+
+internal fun fluctuationModeLabel(mode: SpeedFluctuationMode): String = when (mode) {
+    SpeedFluctuationMode.PERCENT -> "±百分比"
+    SpeedFluctuationMode.RANGE -> "速度区间"
+}
+
+internal fun formatAltitude(meters: Double): String =
+    if (meters.isFinite()) "%.0f m".format(Locale.US, meters) else "0 m"
+
+internal fun formatGrade(gradePercent: Double): String {
+    if (!gradePercent.isFinite() || kotlin.math.abs(gradePercent) < 0.3) return "0.0%"
+    val sign = if (gradePercent > 0) "+" else ""
+    return "%s%.1f%%".format(Locale.US, sign, gradePercent)
+}
+
+/** 按当前单位计算一次快捷加减按钮对应的新速度（m/s）。 */
+internal fun stepSpeedByUnit(currentMps: Double, unit: SpeedUnit, direction: Int): Double {
+    val dir = if (direction >= 0) 1 else -1
+    val next = when (unit) {
+        SpeedUnit.MPS -> currentMps + dir * 0.2
+        SpeedUnit.KMH -> PaceFormat.kmhToMps(PaceFormat.mpsToKmh(currentMps) + dir * 0.5)
+        SpeedUnit.PACE -> {
+            val sec = PaceFormat.mpsToSecPerKm(currentMps) ?: 360.0
+            // 加速 = 配速秒数减少 10 秒，减速 = 配速秒数增加 10 秒
+            PaceFormat.secPerKmToMps((sec - dir * 10.0).coerceIn(PaceFormat.MIN_INPUT_SEC_PER_KM, PaceFormat.MAX_INPUT_SEC_PER_KM))
+        }
+    }
+    return ParameterLimits.routeSpeed(next)
 }

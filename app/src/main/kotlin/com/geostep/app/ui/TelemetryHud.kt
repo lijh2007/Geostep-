@@ -85,7 +85,9 @@ import com.geostep.app.ui.theme.LocalTelemetryPalette
 import com.geostep.core.data.prefs.AppSettings
 import com.geostep.core.model.CheckResult
 import com.geostep.core.model.EngineState
+import androidx.compose.material.icons.filled.Terrain
 import com.geostep.core.model.LatLng
+import com.geostep.core.model.MotionPhase
 import com.geostep.core.model.SpeedUnit
 
 /**
@@ -232,7 +234,7 @@ internal fun TelemetryControlCard(
     routeDraftCount: Int,
     onSelectStandbyMode: (SimController.Mode) -> Unit,
     onCycleSpeedUnit: () -> Unit,
-    onNudgeSpeed: (Double) -> Unit,
+    onNudgeSpeedDirection: (Int) -> Unit,
     onVerifyInjection: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenParams: () -> Unit,
@@ -286,14 +288,15 @@ internal fun TelemetryControlCard(
                 // 运行中运动遥测视图（路线 / 摇杆）
                 val modeTitle = when {
                     sim.paused -> "已暂停移动"
-                    sim.mode == SimController.Mode.ROUTE -> "路线遥测"
-                    else -> "摇杆遥测"
+                    sim.mode == SimController.Mode.ROUTE -> "路线 · ${sim.motionPhase.label}"
+                    else -> "摇杆 · ${sim.motionPhase.label}"
                 }
                 val injectionFailed = injectionChecks.any { !it.ok }
+                val isStopPhase = sim.paused || sim.motionPhase == MotionPhase.STOP
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = CircleShape,
-                        color = if (sim.paused) palette.pausedAmberContainer else palette.activeGreenContainer,
+                        color = if (isStopPhase) palette.pausedAmberContainer else palette.activeGreenContainer,
                     ) {
                         Row(
                             Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -301,7 +304,7 @@ internal fun TelemetryControlCard(
                         ) {
                             Box(
                                 Modifier.size(7.dp).background(
-                                    if (sim.paused) palette.pausedAmber else palette.activeGreen,
+                                    if (isStopPhase) palette.pausedAmber else palette.activeGreen,
                                     CircleShape,
                                 ),
                             )
@@ -401,12 +404,18 @@ internal fun TelemetryControlCard(
 
                     Column(
                         Modifier.weight(0.95f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         TelemetryMiniMetric(
                             icon = Icons.Default.DirectionsRun,
                             label = "步频",
                             value = if (settings.engineId == "provider") "仅 Hook" else "${sim.effectiveCadenceSpm} spm",
+                            onClick = onOpenParams,
+                        )
+                        TelemetryMiniMetric(
+                            icon = Icons.Default.Terrain,
+                            label = "海拔 · 坡度",
+                            value = "${formatAltitude(sim.currentAltitudeM)} · ${formatGrade(sim.currentGradePercent)}",
                             onClick = onOpenParams,
                         )
                         TelemetryMiniMetric(
@@ -459,7 +468,7 @@ internal fun TelemetryControlCard(
                         modifier = Modifier.height(44.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onNudgeSpeed(-0.2) }, modifier = Modifier.size(38.dp)) {
+                            IconButton(onClick = { onNudgeSpeedDirection(-1) }, modifier = Modifier.size(38.dp)) {
                                 Icon(Icons.Default.Remove, "减速", Modifier.size(18.dp))
                             }
                             Text(
@@ -468,7 +477,7 @@ internal fun TelemetryControlCard(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clickable(onClick = onOpenParams).padding(horizontal = 4.dp),
                             )
-                            IconButton(onClick = { onNudgeSpeed(0.2) }, modifier = Modifier.size(38.dp)) {
+                            IconButton(onClick = { onNudgeSpeedDirection(1) }, modifier = Modifier.size(38.dp)) {
                                 Icon(Icons.Default.Add, "加速", Modifier.size(18.dp))
                             }
                         }

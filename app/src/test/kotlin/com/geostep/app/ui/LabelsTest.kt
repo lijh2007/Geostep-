@@ -71,5 +71,15 @@ class LabelsTest {
         assertThat(nextSpeedUnit(SpeedUnit.KMH)).isEqualTo(SpeedUnit.PACE)
         assertThat(nextSpeedUnit(SpeedUnit.PACE)).isEqualTo(SpeedUnit.MPS)
         assertThat(speedProfileLabel(SpeedProfile.NATURAL)).isEqualTo("自然均速")
+        assertThat(speedProfileLabel(SpeedProfile.RANDOM_WALK)).isEqualTo("随机游走")
+        assertThat(speedProfileLabel(SpeedProfile.INTERVAL)).isEqualTo("间歇交替")
+        assertThat(formatAltitude(123.4)).isEqualTo("123 m")
+        assertThat(formatGrade(3.25)).isEqualTo("+3.3%")
+        assertThat(formatGrade(-2.5)).isEqualTo("-2.5%")
+        assertThat(formatGrade(0.1)).isEqualTo("0.0%")
+        // 配速模式下：加速(+1)应当减少每公里秒数（提高 m/s），减速(-1)反之
+        val basePaceMps = 1000.0 / 360.0 // 6'00"/km
+        assertThat(stepSpeedByUnit(basePaceMps, SpeedUnit.PACE, +1)).isGreaterThan(basePaceMps)
+        assertThat(stepSpeedByUnit(basePaceMps, SpeedUnit.PACE, -1)).isLessThan(basePaceMps)
     }
 }

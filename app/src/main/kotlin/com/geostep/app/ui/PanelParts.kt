@@ -155,6 +155,174 @@ internal fun SettingSlider(
 }
 
 @Composable
+internal fun SpeedUnitSlider(
+    title: String,
+    valueMps: Double,
+    unit: SpeedUnit,
+    showPresets: Boolean = true,
+    onValueMps: (Double) -> Unit,
+) {
+    var inputOpen by remember { mutableStateOf(false) }
+    val safeMps = valueMps.coerceIn(ParameterLimits.routeSpeedMps)
+
+    // 统一约定：向右滑动总是“更快”
+    val sliderMin = when (unit) {
+        SpeedUnit.MPS -> 0.1f
+        SpeedUnit.KMH -> 0.4f
+        SpeedUnit.PACE -> 0f
+    }
+    val sliderMax = when (unit) {
+        SpeedUnit.MPS -> 30f
+        SpeedUnit.KMH -> 108f
+        SpeedUnit.PACE -> 1f
+    }
+    val paceSpan = PaceFormat.MAX_SLIDER_SEC_PER_KM - PaceFormat.MIN_SLIDER_SEC_PER_KM
+    val sliderValue = when (unit) {
+        SpeedUnit.MPS -> safeMps.toFloat()
+        SpeedUnit.KMH -> PaceFormat.mpsToKmh(safeMps).toFloat()
+        SpeedUnit.PACE -> {
+            val sec = PaceFormat.mpsToSecPerKm(safeMps) ?: 360.0
+            ((PaceFormat.MAX_SLIDER_SEC_PER_KM - sec) / paceSpan).toFloat()
+        }
+    }.coerceIn(sliderMin, sliderMax)
+
+    var local by remember(unit, safeMps) { mutableFloatStateOf(sliderValue) }
+    val presets: List<Pair<String, Double>> = when (unit) {
+        SpeedUnit.PACE -> listOf(
+            "散步 12'00\"" to PaceFormat.secPerKmToMps(720.0),
+            "健走 9'30\"" to PaceFormat.secPerKmToMps(570.0),
+            "慢跑 6'00\"" to PaceFormat.secPerKmToMps(360.0),
+            "节奏 4'45\"" to PaceFormat.secPerKmToMps(285.0),
+            "间歇 3'45\"" to PaceFormat.secPerKmToMps(225.0),
+        )
+        SpeedUnit.KMH -> listOf(
+            "散步 5" to PaceFormat.kmhToMps(5.0),
+            "健走 6.3" to PaceFormat.kmhToMps(6.3),
+            "慢跑 10" to PaceFormat.kmhToMps(10.0),
+            "节奏 12.6" to PaceFormat.kmhToMps(12.6),
+            "骑行 18" to PaceFormat.kmhToMps(18.0),
+            "驾车 50" to PaceFormat.kmhToMps(50.0),
+        )
+        SpeedUnit.MPS -> listOf(
+            "散步 1.4" to 1.39,
+            "健走 1.75" to 1.75,
+            "慢跑 2.8" to 2.78,
+            "快跑 4.0" to 4.0,
+            "骑行 5.0" to 5.0,
+            "驾车 13.9" to 13.9,
+        )
+    }
+
+    val sliderMps = when (unit) {
+        SpeedUnit.MPS -> local.toDouble()
+        SpeedUnit.KMH -> PaceFormat.kmhToMps(local.toDouble())
+        SpeedUnit.PACE -> PaceFormat.secPerKmToMps(PaceFormat.MAX_SLIDER_SEC_PER_KM - local.toDouble() * paceSpan)
+    }.coerceIn(ParameterLimits.routeSpeedMps)
+
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                modifier = Modifier.tapFeedback(scaleDown = 0.93f) { inputOpen = true },
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatSpeed(sliderMps, unit), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(3.dp))
+                    Icon(Icons.Default.Edit, "输入精确值", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        Slider(
+            value = local,
+            onValueChange = { next ->
+                local = next
+                val nextMps = when (unit) {
+                    SpeedUnit.MPS -> next.toDouble()
+                    SpeedUnit.KMH -> PaceFormat.kmhToMps(next.toDouble())
+                    SpeedUnit.PACE -> PaceFormat.secPerKmToMps(PaceFormat.MAX_SLIDER_SEC_PER_KM - next.toDouble() * paceSpan)
+                }.coerceIn(ParameterLimits.routeSpeedMps)
+                onValueMps(nextMps)
+            },
+            valueRange = sliderMin..sliderMax,
+        )
+        if (unit == SpeedUnit.PACE) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("慢 20'00\"/km", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("快 2'30\"/km", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (showPresets) {
+            Spacer(Modifier.height(4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                presets.forEach { (label, targetMps) ->
+                    val selected = kotlin.math.abs(safeMps - targetMps) < 0.06
+                    SuggestionChip(
+                        onClick = { onValueMps(ParameterLimits.routeSpeed(targetMps)) },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        colors = if (selected) SuggestionChipDefaults.suggestionChipColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        ) else SuggestionChipDefaults.suggestionChipColors(),
+                    )
+                }
+            }
+        }
+    }
+
+    if (inputOpen) {
+        val initialText = when (unit) {
+            SpeedUnit.MPS -> "%.2f".format(java.util.Locale.US, safeMps)
+            SpeedUnit.KMH -> "%.1f".format(java.util.Locale.US, PaceFormat.mpsToKmh(safeMps))
+            SpeedUnit.PACE -> {
+                val sec = PaceFormat.mpsToSecPerKm(safeMps) ?: 360.0
+                val rounded = kotlin.math.round(sec).toInt()
+                "%d:%02d".format(java.util.Locale.US, rounded / 60, rounded % 60)
+            }
+        }
+        var text by remember { mutableStateOf(initialText) }
+        val parsedMps = when (unit) {
+            SpeedUnit.MPS -> text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it in ParameterLimits.routeSpeedMps }
+            SpeedUnit.KMH -> text.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.let(PaceFormat::kmhToMps)?.takeIf { it in ParameterLimits.routeSpeedMps }
+            SpeedUnit.PACE -> PaceFormat.parsePaceToMps(text)
+        }
+        val hint = when (unit) {
+            SpeedUnit.MPS -> "范围 0.1 ～ 30.0 m/s"
+            SpeedUnit.KMH -> "范围 0.4 ～ 108.0 km/h"
+            SpeedUnit.PACE -> "支持 5:30、5'30\" 或 5.5（分/千米）"
+        }
+        AlertDialog(
+            onDismissRequest = { inputOpen = false },
+            title = { Text("输入$title") },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("$title (${speedUnitSuffix(unit)})") },
+                    supportingText = { Text(hint) },
+                    isError = text.isNotBlank() && parsedMps == null,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        parsedMps?.let { onValueMps(ParameterLimits.routeSpeed(it)) }
+                        inputOpen = false
+                    },
+                    enabled = parsedMps != null,
+                ) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { inputOpen = false }) { Text("取消") }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().tapFeedback(scaleDown = 0.985f) { onChecked(!checked) },

@@ -3,6 +3,7 @@ package com.geostep.app.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -199,6 +200,9 @@ internal fun RoutePanel(vm: HomeViewModel, onEditMap: () -> Unit, onPreview: (Li
     val profile by vm.routeProfile.collectAsState()
     val routes by vm.routes.collectAsState()
     val planning by vm.planning.collectAsState()
+    val fetchingElevation by vm.fetchingElevation.collectAsState()
+    val routeHasElevation by vm.routeHasElevation.collectAsState()
+    val routeAscentM by vm.routeAscentM.collectAsState()
     val selected by vm.selected.collectAsState()
     val settings by vm.settings.collectAsState()
     val sim by vm.sim.collectAsState()
@@ -238,6 +242,14 @@ internal fun RoutePanel(vm: HomeViewModel, onEditMap: () -> Unit, onPreview: (Li
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(when { importedTrack -> "保留原始轨迹"; planned -> "已沿道路规划"; else -> "按途经点直线连接" }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
+                        if (routeHasElevation) {
+                            Text(
+                                "已含真实海拔 · 累计爬升 %.0f m".format(routeAscentM),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 3.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -254,6 +266,10 @@ internal fun RoutePanel(vm: HomeViewModel, onEditMap: () -> Unit, onPreview: (Li
                 OutlinedButton(onClick = { vm.planOnline() }, enabled = controls.size >= 2 && !planning) {
                     if (planning) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp) else Icon(Icons.Default.AltRoute, null, Modifier.size(17.dp))
                     Spacer(Modifier.width(5.dp)); Text(if (planning) "规划中" else "沿道路规划")
+                }
+                OutlinedButton(onClick = { vm.fetchRouteElevations() }, enabled = draft.size >= 2 && !fetchingElevation) {
+                    if (fetchingElevation) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Terrain, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp)); Text(if (fetchingElevation) "获取中" else "获取高程")
                 }
                 OutlinedButton(onClick = { onPreview(draft) }, enabled = draft.size >= 2) { Icon(Icons.Default.Map, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text("预览") }
             }
@@ -297,15 +313,11 @@ internal fun RoutePanel(vm: HomeViewModel, onEditMap: () -> Unit, onPreview: (Li
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RouteMode.entries.forEach { option -> FilterChip(selected = mode == option, onClick = { mode = option }, label = { Text(routeModeLabel(option)) }) }
             }
-            SettingSlider(
+            SpeedUnitSlider(
                 title = "目标速度",
-                display = formatSpeed(settings.routeSpeedMps, speedUnit),
-                value = settings.routeSpeedMps.toFloat(),
-                range = 0.1f..30f,
-                defaultValue = 1.4f,
-                unit = "m/s",
-                presets = listOf("步行 1.4" to 1.4f, "慢跑 2.8" to 2.8f, "骑行 4.2" to 4.2f, "驾车 13.9" to 13.9f),
-                onValue = { vm.setRouteSpeed(it.toDouble()) },
+                valueMps = settings.routeSpeedMps,
+                unit = speedUnit,
+                onValueMps = { vm.setRouteSpeed(it) },
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SpeedProfile.entries.forEach { option ->
@@ -377,8 +389,21 @@ internal fun ParametersPanel(vm: HomeViewModel) {
     val settings by vm.settings.collectAsState()
     val speedUnit = SpeedUnit.parse(settings.speedUnit)
     val speedProfile = SpeedProfile.parse(settings.speedProfile)
+    val fluctMode = SpeedFluctuationMode.parse(settings.speedFluctuationMode)
+    val elevProfile = ElevationProfile.parse(settings.elevationProfile)
+    val activePreset = MotionPreset.parse(settings.motionPresetId)
     val isDefault = kotlin.math.abs(settings.routeSpeedMps - 1.4) < 0.05 &&
         speedProfile == SpeedProfile.CONSTANT &&
+        fluctMode == SpeedFluctuationMode.PERCENT &&
+        settings.speedVariabilityPercent == 5 &&
+        settings.speedFluctuationPeriodSec == 60 &&
+        settings.speedKeepAverage &&
+        elevProfile == ElevationProfile.FLAT &&
+        !settings.gradeSpeedCoupling &&
+        !settings.warmupEnabled &&
+        !settings.fatigueEnabled &&
+        !settings.cornerSlowdownEnabled &&
+        !settings.randomStopsEnabled &&
         !settings.useRecordedRouteSpeed &&
         kotlin.math.abs(settings.gpsAccuracyM - 3.0) < 0.1 &&
         kotlin.math.abs(settings.altitudeM - 0.0) < 0.5 &&
@@ -396,7 +421,7 @@ internal fun ParametersPanel(vm: HomeViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "参数会保存为下次默认值；点击右侧蓝色数值可直接输入精确值。",
+                "轻点场景预设一键配置真人状态；点击蓝色数值可按当前单位精确输入。",
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -410,6 +435,32 @@ internal fun ParametersPanel(vm: HomeViewModel) {
             }
         }
 
+        // 运动场景预设横向胶囊条
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.DirectionsRun, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(6.dp))
+                Text("运动场景预设", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MotionPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = activePreset == preset,
+                        onClick = { vm.applyMotionPreset(preset) },
+                        label = { Text(preset.config.label) },
+                    )
+                }
+            }
+            Text(
+                activePreset?.config?.summary ?: "当前为自定义参数（选择上方预设可一键开启全套真人运动拟真）",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         Surface(
             modifier = Modifier.liquidGlassChip(RoundedCornerShape(18.dp), veilAlpha = 0.92f),
             shape = RoundedCornerShape(18.dp),
@@ -420,13 +471,13 @@ internal fun ParametersPanel(vm: HomeViewModel) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Speed, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text("速度与配速", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("配速与浮动", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         SpeedUnit.MPS to "m/s",
                         SpeedUnit.KMH to "km/h",
-                        SpeedUnit.PACE to "配速 /km",
+                        SpeedUnit.PACE to "分/千米",
                     ).forEach { (unit, label) ->
                         FilterChip(
                             selected = speedUnit == unit,
@@ -435,28 +486,82 @@ internal fun ParametersPanel(vm: HomeViewModel) {
                         )
                     }
                 }
-                SettingSlider(
+                SpeedUnitSlider(
                     title = "目标速度",
-                    display = formatSpeed(settings.routeSpeedMps, speedUnit),
-                    value = settings.routeSpeedMps.toFloat(),
-                    range = 0.1f..30f,
-                    defaultValue = 1.4f,
-                    unit = "m/s",
-                    presets = listOf("步行 1.4" to 1.4f, "慢跑 2.8" to 2.8f, "快跑 4.0" to 4.0f, "骑行 5.0" to 5.0f, "驾车 13.9" to 13.9f),
-                    onValue = { vm.setRouteSpeed(it.toDouble()) },
+                    valueMps = settings.routeSpeedMps,
+                    unit = speedUnit,
+                    onValueMps = { vm.setRouteSpeed(it) },
                 )
-                Text("速度曲线", style = MaterialTheme.typography.labelLarge)
+                Text("波动形态", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        SpeedProfile.CONSTANT to "精准匀速",
-                        SpeedProfile.NATURAL to "自然均速 ±5%",
-                        SpeedProfile.SINE to "缓启停",
-                    ).forEach { (profile, label) ->
+                    SpeedProfile.entries.forEach { profile ->
                         FilterChip(
                             selected = speedProfile == profile,
                             onClick = { vm.setSpeedProfile(profile) },
-                            label = { Text(label) },
+                            label = { Text(speedProfileLabel(profile)) },
                         )
+                    }
+                }
+                if (speedProfile == SpeedProfile.NATURAL || speedProfile == SpeedProfile.RANDOM_WALK || speedProfile == SpeedProfile.INTERVAL) {
+                    Text("浮动范围方式", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SpeedFluctuationMode.entries.forEach { m ->
+                            FilterChip(
+                                selected = fluctMode == m,
+                                onClick = { vm.setSpeedFluctuationMode(m) },
+                                label = { Text(fluctuationModeLabel(m)) },
+                            )
+                        }
+                    }
+                    if (fluctMode == SpeedFluctuationMode.PERCENT) {
+                        SettingSlider(
+                            title = "浮动幅度",
+                            display = if (settings.speedVariabilityPercent == 0) "恒定" else "±${settings.speedVariabilityPercent}%",
+                            value = settings.speedVariabilityPercent.toFloat(),
+                            range = 0f..40f,
+                            defaultValue = 5f,
+                            unit = "%",
+                            presets = listOf("微幅 5%" to 5f, "自然 10%" to 10f, "明显 20%" to 20f, "宽幅 35%" to 35f),
+                            onValue = { vm.setSpeedVariabilityPercent(it.toInt()) },
+                        )
+                    } else {
+                        SpeedUnitSlider(
+                            title = "最低速度 / 最慢配速",
+                            valueMps = minOf(settings.speedMinMps, settings.speedMaxMps),
+                            unit = speedUnit,
+                            showPresets = false,
+                            onValueMps = { lo ->
+                                val hi = maxOf(lo, settings.speedMaxMps)
+                                vm.setSpeedRange(lo, hi)
+                            },
+                        )
+                        SpeedUnitSlider(
+                            title = "最高速度 / 最快配速",
+                            valueMps = maxOf(settings.speedMinMps, settings.speedMaxMps),
+                            unit = speedUnit,
+                            showPresets = false,
+                            onValueMps = { hi ->
+                                val lo = minOf(settings.speedMinMps, hi)
+                                vm.setSpeedRange(lo, hi)
+                            },
+                        )
+                    }
+                    SettingSlider(
+                        title = "起伏周期",
+                        display = "${settings.speedFluctuationPeriodSec} s",
+                        value = settings.speedFluctuationPeriodSec.toFloat(),
+                        range = 15f..300f,
+                        defaultValue = 60f,
+                        unit = "s",
+                        presets = listOf("快 30s" to 30f, "常规 60s" to 60f, "长 120s" to 120f, "缓 240s" to 240f),
+                        onValue = { vm.setSpeedFluctuationPeriodSec(it.toInt()) },
+                    )
+                    if (speedProfile != SpeedProfile.INTERVAL) {
+                        SwitchRow(
+                            "长距均速守恒",
+                            "对波动曲线做调和补偿，确保整段路线的平均速度接近目标值",
+                            settings.speedKeepAverage,
+                        ) { vm.setSpeedKeepAverage(it) }
                     }
                 }
                 SwitchRow(
@@ -465,6 +570,74 @@ internal fun ParametersPanel(vm: HomeViewModel) {
                     settings.useRecordedRouteSpeed,
                 ) { vm.setUseRecordedRouteSpeed(it) }
             }
+        }
+
+        CollapsibleSection(
+            title = "海拔与坡度",
+            hint = "基准海拔、地形起伏、坡度调速与气压联动",
+            icon = Icons.Default.Terrain,
+            initiallyExpanded = true,
+        ) {
+            Text("本地地形起伏（路线无真实高程时生效）", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ElevationProfile.entries.forEach { ep ->
+                    FilterChip(
+                        selected = elevProfile == ep,
+                        onClick = { vm.setElevationProfile(ep) },
+                        label = { Text(elevationProfileLabel(ep)) },
+                    )
+                }
+            }
+            SettingSlider(
+                title = "基准海拔高度",
+                display = "%.0f m".format(settings.altitudeM),
+                value = settings.altitudeM.toFloat(),
+                range = -500f..9000f,
+                defaultValue = 0f,
+                unit = "m",
+                presets = listOf("0m (平原)" to 0f, "50m" to 50f, "200m" to 200f, "500m" to 500f),
+                onValue = { vm.setAltitude(it.toDouble()) },
+            )
+            SwitchRow(
+                "坡度联动调速",
+                "上坡自动降速、下坡微幅提速，匹配真实跑步/步行体能消耗",
+                settings.gradeSpeedCoupling,
+            ) { vm.setGradeSpeedCoupling(it) }
+            Text(
+                "当前基准气压：%.1f hPa（Hook / Root 模式下气压计 TYPE_PRESSURE 与模拟海拔实时同步；可在「路线」面板点击「获取高程」抓取真实地形海拔）。"
+                    .format(SensorPhysics.altitudeToPressureHpa(settings.altitudeM)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp),
+            )
+        }
+
+        CollapsibleSection(
+            title = "真人行为模拟",
+            hint = "热身、后程疲劳、圆滑过弯降速与红绿灯停顿",
+            icon = Icons.Default.SelfImprovement,
+            initiallyExpanded = true,
+        ) {
+            SwitchRow(
+                "热身渐进",
+                "起步前段（前 8% 路线）从约 78% 速度平滑提至目标配速",
+                settings.warmupEnabled,
+            ) { vm.setWarmupEnabled(it) }
+            SwitchRow(
+                "后程微疲劳掉速",
+                "长距离后 35% 进度平滑掉速最多 10%，更接近真实体能曲线",
+                settings.fatigueEnabled,
+            ) { vm.setFatigueEnabled(it) }
+            SwitchRow(
+                "弯道圆滑与自动降速",
+                "将折线急转角贝塞尔圆滑化，并在拐弯窗口内自然减速",
+                settings.cornerSlowdownEnabled,
+            ) { vm.setCornerSlowdownEnabled(it) }
+            SwitchRow(
+                "红绿灯 / 补水短停顿",
+                "每 3～7 分钟随机短停 8～22 秒（速度与步频归零、原地微漂）",
+                settings.randomStopsEnabled,
+            ) { vm.setRandomStopsEnabled(it) }
         }
 
         CollapsibleSection(
@@ -536,7 +709,7 @@ internal fun ParametersPanel(vm: HomeViewModel) {
 
         CollapsibleSection(
             title = "定位与信号",
-            hint = "水平精度、海拔、卫星数与更新间隔",
+            hint = "水平精度、卫星数与更新间隔",
             icon = Icons.Default.SatelliteAlt,
         ) {
             SettingSlider(
@@ -548,16 +721,6 @@ internal fun ParametersPanel(vm: HomeViewModel) {
                 unit = "m",
                 presets = listOf("高精度 3m" to 3f, "常规 5m" to 5f, "室内 15m" to 15f),
                 onValue = { vm.setAccuracy(it.toDouble()) },
-            )
-            SettingSlider(
-                title = "海拔高度",
-                display = "%.0f m".format(settings.altitudeM),
-                value = settings.altitudeM.toFloat(),
-                range = -500f..9000f,
-                defaultValue = 0f,
-                unit = "m",
-                presets = listOf("0m (平原)" to 0f, "50m" to 50f, "200m" to 200f, "500m" to 500f),
-                onValue = { vm.setAltitude(it.toDouble()) },
             )
             SettingSlider(
                 title = "卫星数量 (GPS/北斗信号)",

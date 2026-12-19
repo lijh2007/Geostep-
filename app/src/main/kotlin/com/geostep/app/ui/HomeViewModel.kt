@@ -16,6 +16,7 @@ import com.geostep.app.geo.NominatimClient
 import com.geostep.app.geo.OsrmClient
 import com.geostep.app.geo.AmapGeoClient
 import com.geostep.app.geo.AmapKeyStore
+import com.geostep.app.geo.ElevationClient
 import com.geostep.app.BuildConfig
 import com.geostep.app.diagnostics.DiagnosticFiles
 import com.geostep.app.diagnostics.DiagnosticReport
@@ -102,6 +103,13 @@ class HomeViewModel(
     private var draftRevision = 0L
     private val _planning = MutableStateFlow(false)
     val planning: StateFlow<Boolean> = _planning
+    private val _fetchingElevation = MutableStateFlow(false)
+    val fetchingElevation: StateFlow<Boolean> = _fetchingElevation
+    private val _routeHasElevation = MutableStateFlow(false)
+    val routeHasElevation: StateFlow<Boolean> = _routeHasElevation
+    private val _routeAscentM = MutableStateFlow(0.0)
+    val routeAscentM: StateFlow<Double> = _routeAscentM
+    private val elevationClient = ElevationClient()
     private var searchJob: Job? = null
     private var locatingJob: Job? = null
     private var addressJob: Job? = null
@@ -366,6 +374,53 @@ class HomeViewModel(
             else -> _routeControls.value.mapIndexed { i, p -> RoutePoint(seq = i, lat = p.lat, lng = p.lng) }
         }
         _routePlanned.value = _routeControls.value.isNotEmpty() && _routeControls.value != points
+        refreshRouteElevationMeta()
+    }
+    private fun refreshRouteElevationMeta() {
+        val pts = detailedDraft
+        val hasAlt = pts.size >= 2 && pts.any { it.altitude != null && it.altitude!!.isFinite() }
+        _routeHasElevation.value = hasAlt
+        if (!hasAlt) {
+            _routeAscentM.value = 0.0
+            return
+        }
+        var ascent = 0.0
+        var lastAlt = pts.first().altitude ?: 0.0
+        for (i in 1 until pts.size) {
+            val cur = pts[i].altitude ?: continue
+            val diff = cur - lastAlt
+            if (diff > 0.5) { ascent += diff; lastAlt = cur }
+            else if (diff < -0.5) lastAlt = cur
+        }
+        _routeAscentM.value = ascent
+    }
+    fun fetchRouteElevations() {
+        val points = _routeDraft.value.toList()
+        if (points.size < 2) { postMessage("请先添加或规划至少 2 个点的路线"); return }
+        if (_fetchingElevation.value) return
+        val revision = draftRevision
+        _fetchingElevation.value = true
+        viewModelScope.launch {
+            try {
+                val elevations = elevationClient.fetchElevations(points).getOrThrow()
+                if (revision != draftRevision) return@launch
+                val updated = detailedDraft.mapIndexed { idx, p ->
+                    p.copy(altitude = elevations.getOrElse(idx) { p.altitude ?: settings.value.altitudeM })
+                }
+                detailedDraft = updated
+                if (_routeControls.value == points) controlDetails = updated
+                refreshRouteElevationMeta()
+                val minAlt = elevations.minOrNull() ?: 0.0
+                val maxAlt = elevations.maxOrNull() ?: 0.0
+                postMessage("已获取真实地形高程：%.0f m ～ %.0f m（累计爬升 %.0f m）".format(minAlt, maxAlt, _routeAscentM.value))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                postMessage(error.message ?: "获取真实高程失败，将使用本地地形模型")
+            } finally {
+                _fetchingElevation.value = false
+            }
+        }
     }
     fun addRoutePoint(pos: LatLng) {
         if (_routeControls.value.isEmpty() && _routeDraft.value.isNotEmpty()) { postMessage("当前为导入轨迹。请保存后清空，再创建途经点路线"); return }
@@ -507,6 +562,26 @@ class HomeViewModel(
         settingsRepo.setSpeedUnit(next)
     }
     fun setSpeedProfile(profile: SpeedProfile) = work { settingsRepo.setSpeedProfile(profile) }
+    fun setSpeedFluctuationMode(mode: SpeedFluctuationMode) = work { settingsRepo.setSpeedFluctuationMode(mode) }
+    fun setSpeedVariabilityPercent(percent: Int) = work {
+        settingsRepo.setSpeedVariabilityPercent(ParameterLimits.speedVariability(percent))
+    }
+    fun setSpeedFluctuationPeriodSec(seconds: Int) = work {
+        settingsRepo.setSpeedFluctuationPeriodSec(ParameterLimits.speedFluctuationPeriod(seconds))
+    }
+    fun setSpeedRange(minMps: Double, maxMps: Double) = work {
+        settingsRepo.setSpeedRange(ParameterLimits.routeSpeed(minMps), ParameterLimits.routeSpeed(maxMps))
+    }
+    fun setSpeedKeepAverage(keep: Boolean) = work { settingsRepo.setSpeedKeepAverage(keep) }
+    fun setElevationProfile(profile: ElevationProfile) = work { settingsRepo.setElevationProfile(profile) }
+    fun setGradeSpeedCoupling(enabled: Boolean) = work { settingsRepo.setGradeSpeedCoupling(enabled) }
+    fun setWarmupEnabled(enabled: Boolean) = work { settingsRepo.setWarmupEnabled(enabled) }
+    fun setFatigueEnabled(enabled: Boolean) = work { settingsRepo.setFatigueEnabled(enabled) }
+    fun setCornerSlowdownEnabled(enabled: Boolean) = work { settingsRepo.setCornerSlowdownEnabled(enabled) }
+    fun setRandomStopsEnabled(enabled: Boolean) = work { settingsRepo.setRandomStopsEnabled(enabled) }
+    fun applyMotionPreset(preset: MotionPreset) = work("已切换为「${preset.config.label}」预设") {
+        settingsRepo.applyMotionPreset(preset)
+    }
     fun setUseRecordedRouteSpeed(use: Boolean) = work { settingsRepo.setUseRecordedRouteSpeed(use) }
     fun completeOnboarding() = work { settingsRepo.setOnboardingCompleted(true) }
     fun reopenOnboarding() = work { settingsRepo.setOnboardingCompleted(false) }
@@ -514,9 +589,26 @@ class HomeViewModel(
         val next = ParameterLimits.routeSpeed(settings.value.routeSpeedMps + deltaMps)
         settingsRepo.setRouteSpeed(next)
     }
+    fun nudgeRouteSpeedByUnit(direction: Int) = work {
+        val prefs = settings.value
+        val unit = SpeedUnit.parse(prefs.speedUnit)
+        val next = stepSpeedByUnit(prefs.routeSpeedMps, unit, direction)
+        settingsRepo.setRouteSpeed(next)
+    }
     fun resetParametersToDefault() = work("已恢复默认模拟参数") {
         settingsRepo.setRouteSpeed(1.4)
         settingsRepo.setSpeedProfile(SpeedProfile.CONSTANT)
+        settingsRepo.setSpeedFluctuationMode(SpeedFluctuationMode.PERCENT)
+        settingsRepo.setSpeedVariabilityPercent(5)
+        settingsRepo.setSpeedFluctuationPeriodSec(60)
+        settingsRepo.setSpeedRange(1.2, 1.6)
+        settingsRepo.setSpeedKeepAverage(true)
+        settingsRepo.setElevationProfile(ElevationProfile.FLAT)
+        settingsRepo.setGradeSpeedCoupling(false)
+        settingsRepo.setWarmupEnabled(false)
+        settingsRepo.setFatigueEnabled(false)
+        settingsRepo.setCornerSlowdownEnabled(false)
+        settingsRepo.setRandomStopsEnabled(false)
         settingsRepo.setUseRecordedRouteSpeed(false)
         settingsRepo.setAccuracy(3.0)
         settingsRepo.setAltitude(0.0)

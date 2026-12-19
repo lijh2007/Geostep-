@@ -1,9 +1,11 @@
 package com.geostep.core.data.prefs
 
 import android.content.Context
+import com.geostep.core.model.ElevationProfile
 import com.geostep.core.model.RootSuPath
 import com.geostep.core.model.RootSuMode
 import com.geostep.core.model.SimConfig
+import com.geostep.core.model.SpeedFluctuationMode
 import com.geostep.core.model.SpeedProfile
 import com.geostep.core.model.SpeedUnit
 import androidx.datastore.core.DataStore
@@ -66,6 +68,19 @@ data class AppSettings(
     val rootSuMode: RootSuMode = RootSuMode.AUTO,
     val speedUnit: String = SpeedUnit.MPS.id,
     val speedProfile: String = SpeedProfile.CONSTANT.id,
+    val speedFluctuationMode: String = SpeedFluctuationMode.PERCENT.id,
+    val speedVariabilityPercent: Int = 5,
+    val speedFluctuationPeriodSec: Int = 60,
+    val speedMinMps: Double = 1.2,
+    val speedMaxMps: Double = 1.6,
+    val speedKeepAverage: Boolean = true,
+    val elevationProfile: String = ElevationProfile.FLAT.id,
+    val gradeSpeedCoupling: Boolean = false,
+    val warmupEnabled: Boolean = false,
+    val fatigueEnabled: Boolean = false,
+    val cornerSlowdownEnabled: Boolean = false,
+    val randomStopsEnabled: Boolean = false,
+    val motionPresetId: String = "custom",
     val useRecordedRouteSpeed: Boolean = false,
     val onboardingCompleted: Boolean = false,
 ) {
@@ -106,6 +121,19 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val ROOT_SU_MODE = stringPreferencesKey("root_su_mode")
         val SPEED_UNIT = stringPreferencesKey("speed_unit")
         val SPEED_PROFILE = stringPreferencesKey("speed_profile")
+        val SPEED_FLUCT_MODE = stringPreferencesKey("speed_fluctuation_mode")
+        val SPEED_VARIABILITY = intPreferencesKey("speed_variability_pct")
+        val SPEED_PERIOD = intPreferencesKey("speed_fluctuation_period_sec")
+        val SPEED_MIN = doublePreferencesKey("speed_min_mps")
+        val SPEED_MAX = doublePreferencesKey("speed_max_mps")
+        val SPEED_KEEP_AVG = booleanPreferencesKey("speed_keep_average")
+        val ELEVATION_PROFILE = stringPreferencesKey("elevation_profile")
+        val GRADE_COUPLING = booleanPreferencesKey("grade_speed_coupling")
+        val WARMUP_ON = booleanPreferencesKey("warmup_enabled")
+        val FATIGUE_ON = booleanPreferencesKey("fatigue_enabled")
+        val CORNER_SLOW_ON = booleanPreferencesKey("corner_slowdown_enabled")
+        val RANDOM_STOPS_ON = booleanPreferencesKey("random_stops_enabled")
+        val MOTION_PRESET = stringPreferencesKey("motion_preset_id")
         val USE_RECORDED_ROUTE_SPEED = booleanPreferencesKey("use_recorded_route_speed")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
@@ -140,6 +168,19 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             rootSuMode = RootSuMode.parse(p[Keys.ROOT_SU_MODE]),
             speedUnit = SpeedUnit.parse(p[Keys.SPEED_UNIT]).id,
             speedProfile = SpeedProfile.parse(p[Keys.SPEED_PROFILE], legacySine = false).id,
+            speedFluctuationMode = SpeedFluctuationMode.parse(p[Keys.SPEED_FLUCT_MODE]).id,
+            speedVariabilityPercent = (p[Keys.SPEED_VARIABILITY] ?: 5).coerceIn(0, 40),
+            speedFluctuationPeriodSec = (p[Keys.SPEED_PERIOD] ?: 60).coerceIn(15, 300),
+            speedMinMps = (p[Keys.SPEED_MIN] ?: 1.2).coerceIn(0.1, 30.0),
+            speedMaxMps = (p[Keys.SPEED_MAX] ?: 1.6).coerceIn(0.1, 30.0),
+            speedKeepAverage = p[Keys.SPEED_KEEP_AVG] ?: true,
+            elevationProfile = ElevationProfile.parse(p[Keys.ELEVATION_PROFILE]).id,
+            gradeSpeedCoupling = p[Keys.GRADE_COUPLING] ?: false,
+            warmupEnabled = p[Keys.WARMUP_ON] ?: false,
+            fatigueEnabled = p[Keys.FATIGUE_ON] ?: false,
+            cornerSlowdownEnabled = p[Keys.CORNER_SLOW_ON] ?: false,
+            randomStopsEnabled = p[Keys.RANDOM_STOPS_ON] ?: false,
+            motionPresetId = p[Keys.MOTION_PRESET] ?: "custom",
             useRecordedRouteSpeed = p[Keys.USE_RECORDED_ROUTE_SPEED] ?: false,
             onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
         )
@@ -250,6 +291,98 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setSpeedProfile(profile: SpeedProfile) = store.edit {
         it[Keys.SPEED_PROFILE] = profile.id
         it[Keys.SINE_CURVE] = (profile == SpeedProfile.SINE)
+        it[Keys.MOTION_PRESET] = "custom"
+    }
+
+    suspend fun setSpeedFluctuationMode(mode: SpeedFluctuationMode) = store.edit {
+        it[Keys.SPEED_FLUCT_MODE] = mode.id
+        it[Keys.MOTION_PRESET] = "custom"
+    }
+
+    suspend fun setSpeedVariabilityPercent(percent: Int) {
+        require(percent in 0..40) { "speed variability out of range: $percent" }
+        store.edit {
+            it[Keys.SPEED_VARIABILITY] = percent
+            it[Keys.MOTION_PRESET] = "custom"
+        }
+    }
+
+    suspend fun setSpeedFluctuationPeriodSec(seconds: Int) {
+        require(seconds in 15..300) { "speed fluctuation period out of range: $seconds" }
+        store.edit {
+            it[Keys.SPEED_PERIOD] = seconds
+            it[Keys.MOTION_PRESET] = "custom"
+        }
+    }
+
+    suspend fun setSpeedRange(minMps: Double, maxMps: Double) {
+        val lo = minOf(minMps, maxMps).coerceIn(0.1, 30.0)
+        val hi = maxOf(minMps, maxMps).coerceIn(lo, 30.0)
+        store.edit {
+            it[Keys.SPEED_MIN] = lo
+            it[Keys.SPEED_MAX] = hi
+            it[Keys.MOTION_PRESET] = "custom"
+        }
+    }
+
+    suspend fun setSpeedKeepAverage(keep: Boolean) = store.edit {
+        it[Keys.SPEED_KEEP_AVG] = keep
+        it[Keys.MOTION_PRESET] = "custom"
+    }
+
+    suspend fun setElevationProfile(profile: ElevationProfile) = store.edit {
+        it[Keys.ELEVATION_PROFILE] = profile.id
+        it[Keys.MOTION_PRESET] = "custom"
+    }
+
+    suspend fun setGradeSpeedCoupling(enabled: Boolean) = store.edit {
+        it[Keys.GRADE_COUPLING] = enabled
+        it[Keys.MOTION_PRESET] = "custom"
+    }
+
+    suspend fun setWarmupEnabled(enabled: Boolean) = store.edit {
+        it[Keys.WARMUP_ON] = enabled
+        it[Keys.MOTION_PRESET] = "custom"
+    }
+
+    suspend fun setFatigueEnabled(enabled: Boolean) = store.edit {
+        it[Keys.FATIGUE_ON] = enabled
+        it[Keys.MOTION_PRESET] = "custom"
+    }
+
+    suspend fun setCornerSlowdownEnabled(enabled: Boolean) = store.edit {
+        it[Keys.CORNER_SLOW_ON] = enabled
+        it[Keys.MOTION_PRESET] = "custom"
+    }
+
+    suspend fun setRandomStopsEnabled(enabled: Boolean) = store.edit {
+        it[Keys.RANDOM_STOPS_ON] = enabled
+        it[Keys.MOTION_PRESET] = "custom"
+    }
+
+    /** 原子应用一套运动场景预设（散步/健走/慢跑/节奏跑/间歇跑）。 */
+    suspend fun applyMotionPreset(preset: com.geostep.core.model.MotionPreset) = store.edit {
+        val c = preset.config
+        it[Keys.MOTION_PRESET] = c.id
+        it[Keys.ROUTE_SPEED] = c.speedMps.coerceIn(0.1, 30.0)
+        it[Keys.SPEED_PROFILE] = c.speedProfile.id
+        it[Keys.SINE_CURVE] = (c.speedProfile == SpeedProfile.SINE)
+        it[Keys.SPEED_FLUCT_MODE] = c.fluctuationMode.id
+        it[Keys.SPEED_VARIABILITY] = c.variabilityPercent.coerceIn(0, 40)
+        it[Keys.SPEED_PERIOD] = c.periodSec.coerceIn(15, 300)
+        it[Keys.SPEED_MIN] = c.minSpeedMps.coerceIn(0.1, 30.0)
+        it[Keys.SPEED_MAX] = c.maxSpeedMps.coerceIn(c.minSpeedMps.coerceIn(0.1, 30.0), 30.0)
+        it[Keys.SPEED_KEEP_AVG] = c.keepAverageSpeed
+        it[Keys.ELEVATION_PROFILE] = c.elevationProfile.id
+        it[Keys.GRADE_COUPLING] = c.gradeSpeedCoupling
+        it[Keys.WARMUP_ON] = c.warmupEnabled
+        it[Keys.FATIGUE_ON] = c.fatigueEnabled
+        it[Keys.CORNER_SLOW_ON] = c.cornerSlowdownEnabled
+        it[Keys.RANDOM_STOPS_ON] = c.randomStopsEnabled
+        it[Keys.JITTER_ON] = c.jitterEnabled
+        it[Keys.JITTER_M] = c.jitterMeters.coerceIn(0.0, SimConfigMaxJitter)
+        it[Keys.CADENCE] = c.cadenceSpm.coerceIn(0, SimConfig.MAX_STEP_CADENCE_SPM)
+        it[Keys.CADENCE_VARIABILITY] = c.cadenceVariabilityPercent.coerceIn(0, SimConfig.MAX_STEP_CADENCE_VARIABILITY)
     }
 
     suspend fun setUseRecordedRouteSpeed(use: Boolean) = store.edit {
@@ -304,6 +437,19 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             it[Keys.SINE_CURVE] = value.sineSpeedCurve
             it[Keys.SPEED_UNIT] = value.speedUnit
             it[Keys.SPEED_PROFILE] = value.speedProfile
+            it[Keys.SPEED_FLUCT_MODE] = value.speedFluctuationMode
+            it[Keys.SPEED_VARIABILITY] = value.speedVariabilityPercent
+            it[Keys.SPEED_PERIOD] = value.speedFluctuationPeriodSec
+            it[Keys.SPEED_MIN] = value.speedMinMps
+            it[Keys.SPEED_MAX] = value.speedMaxMps
+            it[Keys.SPEED_KEEP_AVG] = value.speedKeepAverage
+            it[Keys.ELEVATION_PROFILE] = value.elevationProfile
+            it[Keys.GRADE_COUPLING] = value.gradeSpeedCoupling
+            it[Keys.WARMUP_ON] = value.warmupEnabled
+            it[Keys.FATIGUE_ON] = value.fatigueEnabled
+            it[Keys.CORNER_SLOW_ON] = value.cornerSlowdownEnabled
+            it[Keys.RANDOM_STOPS_ON] = value.randomStopsEnabled
+            it[Keys.MOTION_PRESET] = value.motionPresetId
             it[Keys.USE_RECORDED_ROUTE_SPEED] = value.useRecordedRouteSpeed
         }
     }

@@ -14,6 +14,8 @@ internal object ParameterLimits {
     val accuracyM = 1.0..50.0
     val jitterMeters = 0.0..SimConfig.MAX_JITTER_METERS
     val routeSpeedMps = 0.1..30.0
+    val speedVariabilityPercent = 0..40
+    val speedFluctuationPeriodSec = 15..300
     val altitudeM = -500.0..9_000.0
     val satellites = 0..64
     val stepCadenceSpm = SimConfig.STEP_CADENCE_AUTO..SimConfig.MAX_STEP_CADENCE_SPM
@@ -28,6 +30,10 @@ internal object ParameterLimits {
     fun jitter(meters: Double): Double = meters.coerceIn(jitterMeters)
 
     fun routeSpeed(mps: Double): Double = mps.coerceIn(routeSpeedMps)
+
+    fun speedVariability(percent: Int): Int = percent.coerceIn(speedVariabilityPercent)
+
+    fun speedFluctuationPeriod(seconds: Int): Int = seconds.coerceIn(speedFluctuationPeriodSec)
 
     fun altitude(meters: Double): Double = meters.coerceIn(altitudeM)
 

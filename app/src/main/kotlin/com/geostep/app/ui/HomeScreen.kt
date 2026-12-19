@@ -251,7 +251,7 @@ private fun MapHome(vm: HomeViewModel) {
                 routeDraftCount = draft.size,
                 onSelectStandbyMode = { standbyMode = it },
                 onCycleSpeedUnit = { vm.cycleSpeedUnit() },
-                onNudgeSpeed = { delta -> vm.nudgeRouteSpeed(delta) },
+                onNudgeSpeedDirection = { dir -> vm.nudgeRouteSpeedByUnit(dir) },
                 onVerifyInjection = { vm.verifyInjection() },
                 onOpenDiagnostics = { diagnosticsOpen = true },
                 onOpenParams = { panel = HomePanel.PARAMS },
