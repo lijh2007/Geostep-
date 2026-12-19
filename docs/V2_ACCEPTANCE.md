@@ -94,8 +94,8 @@
 | 路线继续 | 后续采样为 `39.949662, 116.363034`，速度大于零 | 恢复推进通过 |
 | 停止 | 检查结果 `MockAfterStop: false` | 标准引擎移除模拟 provider 通过 |
 | 悬浮摇杆 | 浮窗服务出现，拖动摇杆后经度变化 | 摇杆实际移动通过 |
-| 最终地图首页 | OSM France HOT 真实北京底图正常显示，深色主题控件完整 | [home.png](screenshots/home.png)，已验证 |
-| 最终搜索页面 | 输入 `Beijing`，Photon 返回实际地点与经纬度 | [search.png](screenshots/search.png)，已验证 |
+| 最终地图首页 | OSM France HOT 真实底图正常显示，深色主题控件完整 | 历史截图已于 0.9.0 移除并替换为上海新版界面图 |
+| 最终搜索页面 | 输入地点，Photon 返回实际地点与经纬度 | 历史截图已于 0.9.0 移除并替换为上海新版界面图 |
 | LSPosed 环境 | Xiaomi 15 / Android 16 / LSPosed 2.2.1（API 102），启用 system 作用域并完成一次重启 | 环境已激活，9 项设备检查通过，见下表 |
 
 标准引擎暂停/继续/停止原始证据：[v2-provider-evidence.json](../../_tools/v2-provider-evidence.json)。最终地图和搜索截图为上表 `home.png` 与 `search.png`；调试期间使用旧地图源的中间截图已清理。

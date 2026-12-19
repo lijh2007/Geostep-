@@ -1,10 +1,11 @@
-# Geostep
+# Geostep Pro
 
-**定位 · 步频 · 轨迹** —— 面向开发与测试的 Android 位置 / 步频模拟工具。
+**定位 · 配速 · 步频 · 轨迹** —— 面向开发与测试的 Android 位置 / 真人运动模拟工具（当前版本 **`0.9.0`** / `versionCode 42`）。
 
-Geostep 是 [jie8190/MockGeo](https://github.com/jie8190/MockGeo) 的重构分支：保留原有三种注入模式，补齐**可自定义步频（含自然浮动）**、**注入回读校验**、**Root 模式向第三方应用进程注入传感器钩子**，并重做品牌、构建说明与开发文档，便于开源协作。
+Geostep Pro 是 [jie8190/MockGeo](https://github.com/jie8190/MockGeo) 的深度重构分支：保留三种注入模式，修复全链路速度精度问题，补齐**分/千米配速全量调节**、**真人跑步/走路动态行为**、**真实海拔/坡度与气压计联动**、**运动双模态步态传感器合成**、**运动遥测 HUD 与新手引导**。
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Version-0.9.0-007AFF" alt="Version 0.9.0"/>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?logo=android&logoColor=white" alt="Android 8.0+"/>
   <img src="https://img.shields.io/badge/Kotlin-2.2%20%2B%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin"/>
   <img src="https://img.shields.io/badge/NDK-C%2B%2B23%20%2F%20LSPlant-00599C?logo=cplusplus&logoColor=white" alt="NDK C++23 / LSPlant"/>
@@ -51,9 +52,11 @@ Geostep 是 [jie8190/MockGeo](https://github.com/jie8190/MockGeo) 的重构分�
 | 界面 | 仿 iOS 液态玻璃：半透明玻璃卡片 + 渐变描边 + 顶部高光（`app/.../ui/Glass.kt`），浅色/深色主题都成立 |
 | 三种运行模式 | 标准模式（系统模拟位置）、LSPosed 模式（系统级 Hook）、Root 直连模式（su 加载系统载荷） |
 | 定位模拟 | 经纬度、海拔、水平精度、卫星数、同时模拟网络定位、GPS 位置漂移 |
-| 轨迹模拟 | 路线 / 摇杆 / 正弦速度曲线，0.1–30 m/s |
-| **步频模拟** | 自动（按速度推算）、固定 1–300 步/分、**±0–30% 自然浮动**（周期 10–120 秒） |
-| 传感器注入 | 计步器、计步事件、加速度、线性加速度、重力、陀螺、旋转矢量、磁场等 11 类 |
+| 轨迹与配速 | 路线 / 摇杆 / 定点三模式；支持 `m/s`、`km/h`、`分/千米`（`min/km`）全量调节与 `5:30` 等精确输入；`±0–40%` 或自定义区间波动（精准匀速 / 自然均速 / 随机游走 / 间歇交替 / 缓启停），自适应子步 RK2 积分 |
+| 真人行为拟真 | 内置 5 套预设（散步 / 健走 / 慢跑 / 节奏跑 / 间歇跑）；可选热身渐进、后程微疲劳、二次贝塞尔圆角过弯降速、红绿灯/补水随机短停顿 |
+| 海拔与坡度 | 优先保留 GPX 高程，支持 `Open-Meteo` / `Open-Elevation` 一键获取真实地形高程及平坦/缓坡/丘陵本地起伏；坡度联动调速 + 气压计 `TYPE_PRESSURE` 同步 |
+| **步频与双模态步态** | 自动（按速度推算）、固定 1–300 步/分、**±0–30% 自然浮动**（周期 10–120 秒）；传感器区分走路/跑步双模态冲击波形与手持微倾角 |
+| 传感器注入 | 计步器、计步事件、加速度、线性加速度、重力、陀螺、旋转矢量、磁场、气压计等 12 类 |
 | 静止真实 | 静止不出步数；固定步频也只在移动时生效；静止时由自驱动事件泵按步频继续出步 |
 | 注入校验 | 开始后 2.5 秒首检、之后每 10 秒回读模块上报的坐标 / 速度 / 步频，不一致直接提示 |
 | 第三方 App | Root 模式下可把传感器钩子注入指定应用进程（实验特性） |
@@ -75,10 +78,11 @@ Geostep 是 [jie8190/MockGeo](https://github.com/jie8190/MockGeo) 的重构分�
 
 从 Releases 下载：
 
-* `Geostep-<version>-app.apk` —— 主应用
-* `Geostep-<moduleVersion>-module.apk` —— LSPosed 模块（仅 LSPosed 模式需要）
+* `Geostep-Pro-0.9.0-app.apk` —— 主应用（Release 公开版）
+* `Geostep-Pro-0.9.0-app-debug.apk` —— 主应用（Debug 测试版）
+* `Geostep-0.3.22-module.apk` —— LSPosed 模块（仅 LSPosed 模式需要，已同步适配 `com.geostep.pro`）
 
-包名 `com.geostep.app` / `com.geostep.module`，与旧版 `com.mockgeo.*` 是**不同应用**：升级前先在旧版导出配置，装好 Geostep 再导入。
+当前主应用包名为 **`com.geostep.pro`**（应用名 **Geostep Pro**），LSPosed 模块包名为 **`com.geostep.module`**。与旧版 `com.geostep.app` / `com.mockgeo.*` 为不同包名，可先导出配置再导入。
 
 ## 快速开始
 
